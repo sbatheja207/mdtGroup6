@@ -201,7 +201,6 @@ function toHospitalResult(rate, facility, requestedPayer) {
     procedureDescription: rate.billingCode,
     payer: reportedPayer,
     planName: plans.length ? plans.join(", ") : "Plan not listed",
-    network: "unknown",
     grossCharge: null,
     cashPrice: null,
     negotiatedAmount: amountOrNull(rate.value),
@@ -220,7 +219,8 @@ app.post("/api/cost-search", async (req, res) => {
     return;
   }
 
-  const { procedureName, cptCode, location, payer } = req.body ?? {};
+  const { procedureName, cptCode, location, payer, planName = "" } =
+    req.body ?? {};
 
   if (!procedureName || !cptCode || !location || !payer) {
     res.status(400).json({
@@ -243,6 +243,10 @@ app.post("/api/cost-search", async (req, res) => {
     });
     return;
   }
+
+  const requestedPlanName =
+    typeof planName === "string" ? planName.trim() : "";
+  const normalizedPlanName = normalize(requestedPlanName);
 
   try {
     const locationParts = String(location)
@@ -293,6 +297,9 @@ app.post("/api/cost-search", async (req, res) => {
               payers: [payerId],
               billingCodeAndTypes: [{ code: String(cptCode), type: "CPT" }],
               negotiatedTypeGroups: ["dollar"],
+              ...(normalizedPlanName
+                ? { planNames: [normalizedPlanName] }
+                : {}),
               groupBy: [
                 "payer",
                 "billingCode",
@@ -301,7 +308,6 @@ app.post("/api/cost-search", async (req, res) => {
                 "negotiatedTypeGroup",
                 "serviceCode",
                 "billingCodeModifier",
-                "network",
                 "planName",
               ],
               pagination: cursor ? { cursor } : {},
@@ -333,7 +339,14 @@ app.post("/api/cost-search", async (req, res) => {
               if (
                 facility &&
                 rate.billingCode === String(cptCode) &&
-                rate.billingCodeType === "CPT"
+                rate.billingCodeType === "CPT" &&
+                (!normalizedPlanName ||
+                  (Array.isArray(rate.planName) &&
+                    rate.planName.some(
+                      (plan) =>
+                        typeof plan === "string" &&
+                        normalize(plan) === normalizedPlanName,
+                    )))
               ) {
                 batchResults.push(toHospitalResult(rate, facility, payerId));
               }
@@ -377,8 +390,8 @@ app.post("/api/cost-search", async (req, res) => {
       diagnostics,
       summary: facilities.length
         ? rateResults.length
-          ? "Pricing data is from PayerPrice. The reported rate does not confirm your specific plan or network status."
-          : `PayerPrice found ${facilities.length} hospitals near the requested location, but no rate records for this payer and CPT code.`
+          ? `Pricing data is from PayerPrice provider rate records${normalizedPlanName ? " filtered by the requested plan name" : ""}. The insurer's final allowed amount is not confirmed.`
+          : `PayerPrice found ${facilities.length} hospitals near the requested location, but no rate records for this payer${requestedPlanName ? " and plan" : ""} and CPT code.`
         : "PayerPrice found no hospitals matching the requested location.",
     });
   } catch (error) {

@@ -19,7 +19,6 @@ type HospitalSearchResult = {
   procedureDescription: string;
   payer: string;
   planName: string;
-  network: "in" | "out" | "unknown";
   grossCharge: number | null;
   cashPrice: number | null;
   negotiatedAmount: number | null;
@@ -42,7 +41,6 @@ function isHospitalSearchResult(value: unknown): value is HospitalSearchResult {
     typeof hospital.procedureDescription === "string" &&
     typeof hospital.payer === "string" &&
     typeof hospital.planName === "string" &&
-    ["in", "out", "unknown"].includes(String(hospital.network)) &&
     (hospital.negotiatedAmount === null ||
       (typeof hospital.negotiatedAmount === "number" &&
         Number.isFinite(hospital.negotiatedAmount) &&
@@ -139,6 +137,7 @@ function CostEstimatorForm({
           cptCode: selected.cptCode,
           location: location.trim(),
           payer: profile.details.insurer,
+          planName: profile.details.planName,
         }),
       });
       const payload: unknown = await response.json();
@@ -165,7 +164,7 @@ function CostEstimatorForm({
       setSearchSummary(
         "summary" in payload && typeof payload.summary === "string"
           ? payload.summary
-          : "Pricing data is from PayerPrice hospital-published price transparency files.",
+          : "Pricing data is from PayerPrice provider rate records.",
       );
       if (payload.hospitals.length === 0) {
         setSearchError(
@@ -329,13 +328,6 @@ function CostEstimatorForm({
                 return (
                   <article className="hospital-card" key={hospital.hospitalId}>
                     <div>
-                      <span className="hospital-network">
-                        {hospital.network === "in"
-                          ? "In-network evidence"
-                          : hospital.network === "out"
-                            ? "Out-of-network evidence"
-                            : "Network status unclear"}
-                      </span>
                       <h3>{hospital.hospitalName}</h3>
                       <p>{hospital.location}</p>
                     </div>
@@ -365,10 +357,10 @@ function CostEstimatorForm({
                               ? "in-network"
                               : "out-of-network"
                             : "selected-network"}{" "}
-                          benefit values. This result does not verify the
-                          hospital&apos;s network status, your specific plan, or
-                          the insurer&apos;s allowed amount; billing and plan
-                          rules may make your actual cost different.
+                          benefit values. Even with a plan-name match, the
+                          insurer&apos;s allowed amount is not confirmed;
+                          billing and plan rules may make your actual cost
+                          different.
                         </small>
                       </div>
                     ) : (
@@ -416,7 +408,7 @@ function CostEstimatorForm({
                       </a>
                     ) : (
                       <span>
-                        Source: PayerPrice hospital price transparency data
+                        Source: PayerPrice provider negotiated-rate data
                       </span>
                     )}
                   </article>
@@ -426,9 +418,9 @@ function CostEstimatorForm({
           )}
           <div className="context-note cost-disclaimer">
             Calculations are illustrative only, not a quote, prior
-            authorization, or explanation of benefits. Hospital network status
-            and your specific plan&apos;s allowed amount are not verified;
-            billing and plan rules can change actual costs.
+            authorization, or explanation of benefits. Your specific
+            plan&apos;s allowed amount is not verified; billing and plan rules
+            can change actual costs.
           </div>
         </section>
       )}
