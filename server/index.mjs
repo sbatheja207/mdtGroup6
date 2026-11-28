@@ -96,6 +96,35 @@ function resolvePayer(value) {
   return supportedPayers.find((payer) => normalize(payer) === normalized);
 }
 
+class PayerPriceRequestError extends Error {
+  constructor(message, status, payload) {
+    super(message);
+    this.name = "PayerPriceRequestError";
+    this.status = status;
+    this.payload = payload;
+  }
+}
+
+function invalidCcnsFromError(error) {
+  if (!(error instanceof PayerPriceRequestError) || error.status !== 400) {
+    return [];
+  }
+
+  const response = JSON.stringify(error.payload);
+  const invalidCcns = [];
+  for (const match of response.matchAll(
+    /Invalid highlighted CCNs?:\s*([A-Z0-9,\s]+)/gi,
+  )) {
+    invalidCcns.push(
+      ...match[1]
+        .split(",")
+        .map((ccn) => ccn.trim())
+        .filter(Boolean),
+    );
+  }
+  return [...new Set(invalidCcns)];
+}
+
 async function payerPriceRequest(path, body) {
   const response = await fetch(`${PAYERPRICE_API_URL}${path}`, {
     method: "POST",
@@ -106,12 +135,23 @@ async function payerPriceRequest(path, body) {
     body: JSON.stringify(body),
   });
 
+  const responseBody = await response.text();
   let payload;
   try {
-    payload = await response.json();
+    payload = JSON.parse(responseBody);
   } catch {
+    console.info("PayerPrice API response", {
+      path,
+      status: response.status,
+      body: responseBody,
+    });
     throw new Error("PayerPrice returned an unreadable response.");
   }
+
+  console.info(
+    "PayerPrice API response",
+    JSON.stringify({ path, status: response.status, body: payload }, null, 2),
+  );
 
   if (!response.ok) {
     const messages = {
@@ -123,8 +163,9 @@ async function payerPriceRequest(path, body) {
     const message =
       messages[response.status] ||
       (typeof payload?.error === "string" ? payload.error : null) ||
+      (typeof payload?.message === "string" ? payload.message : null) ||
       "PayerPrice could not complete the pricing search.";
-    throw new Error(message);
+    throw new PayerPriceRequestError(message, response.status, payload);
   }
   return payload;
 }
@@ -135,56 +176,38 @@ function amountOrNull(value) {
     : null;
 }
 
-function toHospitalResult(rate, facility, requestedPayer, requestedPlan) {
-  const plans = Array.isArray(rate.plan)
-    ? rate.plan.filter((plan) => typeof plan === "string")
+function toHospitalResult(rate, facility, requestedPayer) {
+  const plans = Array.isArray(rate.planName)
+    ? rate.planName.filter((plan) => typeof plan === "string")
     : [];
   const reportedPayer =
     typeof rate.payer === "string" ? rate.payer : requestedPayer;
-  const samePayer = normalize(reportedPayer) === normalize(requestedPayer);
-  const exactPlan =
-    samePayer &&
-    requestedPlan.trim() !== "" &&
-    plans.some((plan) => normalize(plan) === normalize(requestedPlan));
-  const setting = ["inpatient", "outpatient", "both"].includes(rate.setting)
-    ? rate.setting
-    : "unknown";
 
   return {
     hospitalId: [
-      rate.ccn,
+      facility.ccn,
       rate.billingCode,
       reportedPayer,
       plans.join(","),
-      rate.year,
-      rate.month,
-      rate.setting || "",
       rate.billingClass || "",
-      rate.methodology || "",
+      rate.negotiatedTypeGroup || "",
+      rate.serviceCode || "",
+      rate.billingCodeModifier || "",
+      rate.value,
     ].join("-"),
-    hospitalName:
-      typeof rate.hospitalName === "string" && rate.hospitalName
-        ? rate.hospitalName
-        : facility.name,
+    hospitalName: facility.name,
     location: [facility.city, facility.state].filter(Boolean).join(", "),
     procedureCode: rate.billingCode,
-    procedureDescription:
-      typeof rate.description === "string" && rate.description
-        ? rate.description
-        : rate.billingCode,
+    procedureDescription: rate.billingCode,
     payer: reportedPayer,
     planName: plans.length ? plans.join(", ") : "Plan not listed",
-    planMatch: exactPlan ? "exact" : samePayer ? "payer_only" : "unclear",
     network: "unknown",
-    grossCharge: amountOrNull(rate.standardChargeGross),
-    cashPrice: amountOrNull(rate.standardChargeDiscountedCash),
-    negotiatedAmount: amountOrNull(rate.negotiatedDollar),
-    setting,
+    grossCharge: null,
+    cashPrice: null,
+    negotiatedAmount: amountOrNull(rate.value),
+    setting: "unknown",
     sourceUrl: null,
-    filePeriod:
-      Number.isInteger(rate.year) && Number.isInteger(rate.month)
-        ? `${rate.year}-${String(rate.month).padStart(2, "0")}`
-        : null,
+    filePeriod: null,
   };
 }
 
@@ -197,8 +220,7 @@ app.post("/api/cost-search", async (req, res) => {
     return;
   }
 
-  const { procedureName, cptCode, location, payer, planName = "" } =
-    req.body ?? {};
+  const { procedureName, cptCode, location, payer } = req.body ?? {};
 
   if (!procedureName || !cptCode || !location || !payer) {
     res.status(400).json({
@@ -259,36 +281,85 @@ app.post("/api/cost-search", async (req, res) => {
 
     const rateResults = [];
     for (let index = 0; index < facilities.length; index += 2) {
-      const batch = facilities.slice(index, index + 2);
-      const rates = await payerPriceRequest(
-        "/api/v1/hospital/provider/rates",
-        {
-          providers: { ccns: batch.map((facility) => facility.ccn) },
-          payers: [payerId],
-          billingCodeAndTypes: [{ code: String(cptCode), type: "CPT" }],
-          limit: 1000,
-        },
-      );
-      if (!rates || !Array.isArray(rates.data)) {
-        throw new Error("PayerPrice returned invalid hospital rate data.");
-      }
-      for (const rate of rates.data) {
-        if (
-          !rate ||
-          typeof rate !== "object" ||
-          typeof rate.ccn !== "string" ||
-          typeof rate.billingCode !== "string"
-        ) {
-          throw new Error("PayerPrice returned an invalid hospital rate record.");
-        }
-        const facility = batch.find((entry) => entry.ccn === rate.ccn);
-        if (
-          facility &&
-          rate.billingCode === String(cptCode) &&
-          rate.billingCodeType === "CPT"
-        ) {
-          rateResults.push(
-            toHospitalResult(rate, facility, payerId, String(planName)),
+      let pendingFacilities = facilities.slice(index, index + 2);
+      while (pendingFacilities.length > 0) {
+        const batch = pendingFacilities;
+        const batchResults = [];
+        let cursor;
+        try {
+          do {
+            const rates = await payerPriceRequest("/api/v1/provider/rates", {
+              providers: { ccns: batch.map((facility) => facility.ccn) },
+              payers: [payerId],
+              billingCodeAndTypes: [{ code: String(cptCode), type: "CPT" }],
+              negotiatedTypeGroups: ["dollar"],
+              groupBy: [
+                "payer",
+                "billingCode",
+                "billingCodeType",
+                "billingClass",
+                "negotiatedTypeGroup",
+                "serviceCode",
+                "billingCodeModifier",
+                "network",
+                "planName",
+              ],
+              pagination: cursor ? { cursor } : {},
+            });
+            if (
+              !rates ||
+              !Array.isArray(rates.data) ||
+              (rates.nextCursor !== null &&
+                (typeof rates.nextCursor !== "string" ||
+                  rates.nextCursor.length === 0))
+            ) {
+              throw new Error("PayerPrice returned invalid hospital rate data.");
+            }
+            for (const rate of rates.data) {
+              if (
+                !rate ||
+                typeof rate !== "object" ||
+                typeof rate.metrics !== "string" ||
+                typeof rate.billingCode !== "string"
+              ) {
+                throw new Error(
+                  "PayerPrice returned an invalid hospital rate record.",
+                );
+              }
+              const ccn = rate.metrics.startsWith("ccn_")
+                ? rate.metrics.slice(4)
+                : null;
+              const facility = batch.find((entry) => entry.ccn === ccn);
+              if (
+                facility &&
+                rate.billingCode === String(cptCode) &&
+                rate.billingCodeType === "CPT"
+              ) {
+                batchResults.push(toHospitalResult(rate, facility, payerId));
+              }
+            }
+            cursor = rates.nextCursor;
+          } while (cursor !== null);
+
+          rateResults.push(...batchResults);
+          pendingFacilities = [];
+        } catch (error) {
+          const invalidCcnSet = new Set(
+            invalidCcnsFromError(error).map(normalize),
+          );
+          const skippedFacilities = batch.filter((facility) =>
+            invalidCcnSet.has(normalize(facility.ccn)),
+          );
+          if (skippedFacilities.length === 0) {
+            throw error;
+          }
+
+          console.warn(
+            "Skipping CCNs rejected by PayerPrice provider rates",
+            skippedFacilities.map((facility) => facility.ccn),
+          );
+          pendingFacilities = batch.filter(
+            (facility) => !invalidCcnSet.has(normalize(facility.ccn)),
           );
         }
       }
@@ -306,7 +377,7 @@ app.post("/api/cost-search", async (req, res) => {
       diagnostics,
       summary: facilities.length
         ? rateResults.length
-          ? "Pricing data is from PayerPrice hospital-published price transparency files. Exact plan and network status are shown only when supported by the returned data."
+          ? "Pricing data is from PayerPrice. The reported rate does not confirm your specific plan or network status."
           : `PayerPrice found ${facilities.length} hospitals near the requested location, but no rate records for this payer and CPT code.`
         : "PayerPrice found no hospitals matching the requested location.",
     });

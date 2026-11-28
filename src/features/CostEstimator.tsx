@@ -19,7 +19,6 @@ type HospitalSearchResult = {
   procedureDescription: string;
   payer: string;
   planName: string;
-  planMatch: "exact" | "payer_only" | "unclear";
   network: "in" | "out" | "unknown";
   grossCharge: number | null;
   cashPrice: number | null;
@@ -43,7 +42,6 @@ function isHospitalSearchResult(value: unknown): value is HospitalSearchResult {
     typeof hospital.procedureDescription === "string" &&
     typeof hospital.payer === "string" &&
     typeof hospital.planName === "string" &&
-    ["exact", "payer_only", "unclear"].includes(String(hospital.planMatch)) &&
     ["in", "out", "unknown"].includes(String(hospital.network)) &&
     (hospital.negotiatedAmount === null ||
       (typeof hospital.negotiatedAmount === "number" &&
@@ -141,7 +139,6 @@ function CostEstimatorForm({
           cptCode: selected.cptCode,
           location: location.trim(),
           payer: profile.details.insurer,
-          planName: profile.details.planName,
         }),
       });
       const payload: unknown = await response.json();
@@ -189,8 +186,7 @@ function CostEstimatorForm({
   function patientEstimate(hospital: HospitalSearchResult): PatientShare | undefined {
     if (
       !benefits ||
-      hospital.negotiatedAmount === null ||
-      hospital.planMatch !== "exact"
+      hospital.negotiatedAmount === null
     ) {
       return undefined;
     }
@@ -335,9 +331,7 @@ function CostEstimatorForm({
                     <div>
                       <span className="hospital-network">
                         {hospital.network === "in"
-                          ? hospital.planMatch === "exact"
-                            ? "Exact plan · in-network evidence"
-                            : "In-network; exact plan not confirmed"
+                          ? "In-network evidence"
                           : hospital.network === "out"
                             ? "Out-of-network evidence"
                             : "Network status unclear"}
@@ -372,18 +366,16 @@ function CostEstimatorForm({
                               : "out-of-network"
                             : "selected-network"}{" "}
                           benefit values. This result does not verify the
-                          hospital&apos;s network status or the insurer&apos;s
-                          allowed amount; out-of-network billing and plan rules
-                          may make your actual cost different.
+                          hospital&apos;s network status, your specific plan, or
+                          the insurer&apos;s allowed amount; billing and plan
+                          rules may make your actual cost different.
                         </small>
                       </div>
                     ) : (
                       <p className="hospital-estimate-note">
                         {hospital.negotiatedAmount === null
                           ? "A patient estimate is unavailable without a sourced negotiated rate."
-                          : hospital.planMatch !== "exact"
-                            ? "A patient estimate is unavailable because the exact plan match is not supported."
-                            : !estimateInputs.ready
+                          : !estimateInputs.ready
                               ? "Complete reviewed individual benefits in My Insurance before calculating patient responsibility."
                               : !selected?.copayCategory
                                 ? "No matching service-specific copay is saved for this procedure, so no patient estimate was generated."
@@ -435,7 +427,7 @@ function CostEstimatorForm({
           <div className="context-note cost-disclaimer">
             Calculations are illustrative only, not a quote, prior
             authorization, or explanation of benefits. Hospital network status
-            and the insurer&apos;s allowed amount are not verified; out-of-network
+            and your specific plan&apos;s allowed amount are not verified;
             billing and plan rules can change actual costs.
           </div>
         </section>
