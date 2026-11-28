@@ -103,13 +103,15 @@ function CostEstimatorForm({
   const selected = PROCEDURES.find((procedure) => procedure.id === procedureId);
   const estimateInputs = getEstimateInputs(profile.benefits);
   const benefits: PatientBenefits | undefined =
-    estimateInputs.ready && selected?.copayCategory
+    estimateInputs.ready
       ? {
-          remainingDeductible: estimateInputs.remainingDeductible,
-          remainingOop: estimateInputs.remainingOop,
-          copay: estimateInputs.copays[selected.copayCategory],
-          coinsuranceRate: estimateInputs.benefitOverrides.coinsuranceRate,
-        }
+        remainingDeductible: estimateInputs.remainingDeductible,
+        remainingOop: estimateInputs.remainingOop,
+        copay: selected?.copayCategory
+          ? estimateInputs.copays[selected.copayCategory]
+          : 0,
+        coinsuranceRate: estimateInputs.benefitOverrides.coinsuranceRate,
+      }
       : undefined;
 
   async function submit(event: FormEvent) {
@@ -144,9 +146,9 @@ function CostEstimatorForm({
       if (!response.ok) {
         const message =
           payload &&
-          typeof payload === "object" &&
-          "error" in payload &&
-          typeof payload.error === "string"
+            typeof payload === "object" &&
+            "error" in payload &&
+            typeof payload.error === "string"
             ? payload.error
             : "Hospital search failed.";
         throw new Error(message);
@@ -330,6 +332,7 @@ function CostEstimatorForm({
                     <div>
                       <h3>{hospital.hospitalName}</h3>
                       <p>{hospital.location}</p>
+                      <p>Plan: {hospital.planName}</p>
                     </div>
                     <strong className="hospital-price">
                       {hospital.negotiatedAmount === null
@@ -350,6 +353,12 @@ function CostEstimatorForm({
                           {money(estimate.copay)} · Coinsurance{" "}
                           {money(estimate.coinsurance)}
                         </small>
+                        {!selected?.copayCategory && (
+                          <small>
+                            No service-specific copay category is available for
+                            this procedure; this estimate assumes a $0 copay.
+                          </small>
+                        )}
                         <small>
                           Uses your saved individual{" "}
                           {estimateInputs.ready
@@ -368,12 +377,10 @@ function CostEstimatorForm({
                         {hospital.negotiatedAmount === null
                           ? "A patient estimate is unavailable without a sourced negotiated rate."
                           : !estimateInputs.ready
-                              ? "Complete reviewed individual benefits in My Insurance before calculating patient responsibility."
-                              : !selected?.copayCategory
-                                ? "No matching service-specific copay is saved for this procedure, so no patient estimate was generated."
-                                : benefits
-                                  ? "No patient estimate was calculated for this rate."
-                                  : "Saved benefits are unavailable for this estimate."}
+                            ? "Complete reviewed individual benefits in My Insurance before calculating patient responsibility."
+                            : benefits
+                              ? "No patient estimate was calculated for this rate."
+                              : "Saved benefits are unavailable for this estimate."}
                       </p>
                     )}
                     <dl>
