@@ -2,7 +2,7 @@
 
 A welcoming insurance intake prototype. Add insurance cards and plan documents, review extracted details, and save a local plan profile that future care tools can use.
 
-**Student demo: use fictional information only.** This is not a production patient portal. It has no accounts or encrypted application storage. The optional cost-search API requires a server-side PayerPrice API key.
+**Student demo: use fictional information only.** This is not a production patient portal. It has no accounts or encrypted application storage. Cost estimates use synthetic sample prices and are not actual hospital or insurer rates.
 
 ## Run it for the first time
 
@@ -26,17 +26,6 @@ Already cloned? Open a terminal in that folder, run `git pull`, then `npm ci` an
 
 For npm cache permission errors, use `npm ci --cache .npm-cache` and add `.npm-cache/` to your local ignore file.
 
-## Enable sourced cost search
-
-Copy `.env.example` to `.env`, then set `PAYERPRICE_API_KEY` to a server-side key:
-
-```sh
-cp .env.example .env
-npm run dev
-```
-
-The web app runs on Vite and proxies `/api/*` to the local Express cost-search API on port 3001. The key is read only by the server and is never sent to the browser. The server connects to PayerPrice's Streamable HTTP MCP endpoint, discovers available tools, searches hospitals by city or city/state, and requests published rates for the selected CPT code and payer. Each search makes MCP tool calls and uses organization API/MCP credits. ZIP-code searches are not supported by this facility-search flow.
-
 ## What works
 
 - Responsive sidebar/workspace and three-step insurance intake.
@@ -46,7 +35,7 @@ The web app runs on Vite and proxies `/api/*` to the local Express cost-search A
 - Conservative suggestions for member ID (including bare `ID` and spaced values), group/policy number, recognized insurer names, plan name, and next-line member names. Suggested fields are marked in the form. GHP is treated as a group-number candidate and must be checked against the plan. For multiple members, the first name is suggested and must be reviewed. Blank fields stay blank when no match exists. Suggestions only fill blank fields and must be reviewed. Removing a document does not erase previously suggested fields; correct them on the details step.
 - Manual entry for insurer, plan name, name on card, member ID, group/policy number, plan type, network, and coverage dates. Insurer and member ID are required; group and policy number are optional because not every plan supplies them.
 - IndexedDB persistence of one reviewed profile, original file blobs, and extracted text. Edit, reload, and delete are supported. Unsaved changes are held in memory and lost on reload.
-- Cost estimator searches hospital-published prices through the optional server-side PayerPrice API. The local procedure list contains only procedure names and CPT codes, not prices or benefit templates. An illustrative patient-responsibility calculation uses a sourced rate, an exact plan-name match, complete reviewed individual benefits for the selected network tier (in or out), and a matching saved copay category. Provider network status and the insurer's allowed amount are not verified; out-of-network billing and plan rules may make actual costs different. Family benefits are not supported.
+- Cost estimator looks up synthetic sample prices from an in-memory data module (no database or external pricing API). Sample data is available for Pittsburgh, Boston, Chicago, and Seattle; it is not actual hospital or insurer pricing and is not specific to the saved plan. When complete reviewed individual benefits are available, the app calculates illustrative patient responsibility from a sample price and the saved benefits. Family benefits are not supported.
 - Clearly labeled future modules for chat and bill review.
 
 ## Test and build

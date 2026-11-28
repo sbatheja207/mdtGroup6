@@ -4,6 +4,10 @@ import { BenefitsSummary } from "./BenefitsIntake";
 import { getEstimateInputs } from "../lib/benefits";
 import type { PlanProfile } from "../lib/plan";
 import {
+  searchSampleRates,
+  type SampleHospitalRate,
+} from "../lib/cost/sampleRates";
+import {
   estimatePatientShare,
   PROCEDURES,
   searchProcedures,
@@ -11,56 +15,15 @@ import {
   type PatientShare,
 } from "../lib/cost/estimate";
 
-type HospitalSearchResult = {
-  ccn: string;
-  hospitalId: string;
-  hospitalName: string;
-  location: string;
-  procedureCode: string;
-  procedureDescription: string;
-  payer: string;
-  planName: string;
-  grossCharge: number | null;
-  cashPrice: number | null;
-  negotiatedAmount: number | null;
-  sourceUrl: string | null;
-  filePeriod: string | null;
-};
-
 type HospitalGroup = {
   ccn: string;
   hospitalName: string;
   location: string;
-  rates: HospitalSearchResult[];
+  rates: SampleHospitalRate[];
 };
 
 const money = (amount: number) =>
   amount.toLocaleString("en-US", { style: "currency", currency: "USD" });
-
-function isHospitalSearchResult(value: unknown): value is HospitalSearchResult {
-  if (!value || typeof value !== "object") return false;
-  const hospital = value as Record<string, unknown>;
-  return (
-    typeof hospital.ccn === "string" &&
-    typeof hospital.hospitalId === "string" &&
-    typeof hospital.hospitalName === "string" &&
-    typeof hospital.location === "string" &&
-    typeof hospital.procedureCode === "string" &&
-    typeof hospital.procedureDescription === "string" &&
-    typeof hospital.payer === "string" &&
-    typeof hospital.planName === "string" &&
-    (hospital.negotiatedAmount === null ||
-      (typeof hospital.negotiatedAmount === "number" &&
-        Number.isFinite(hospital.negotiatedAmount) &&
-        hospital.negotiatedAmount >= 0)) &&
-    (hospital.grossCharge === null || typeof hospital.grossCharge === "number") &&
-    (hospital.cashPrice === null || typeof hospital.cashPrice === "number") &&
-    (hospital.sourceUrl === null ||
-      (typeof hospital.sourceUrl === "string" &&
-        /^https?:\/\//i.test(hospital.sourceUrl))) &&
-    (hospital.filePeriod === null || typeof hospital.filePeriod === "string")
-  );
-}
 
 export function CostEstimator({
   profile,
@@ -76,8 +39,9 @@ export function CostEstimator({
         <span className="pill">COST ESTIMATE</span>
         <h2>Add your insurance first.</h2>
         <p>
-          Hospital price search uses the payer and plan on your saved profile.
-          It does not infer benefits from your insurance card.
+          Sample prices are built into the app and are not actual hospital or
+          insurer prices. Reviewed benefits can be used for illustrative
+          patient-responsibility estimates.
         </p>
         <button className="primary" onClick={onBack}>
           Back to my insurance
@@ -99,10 +63,9 @@ function CostEstimatorForm({
   const [query, setQuery] = useState("");
   const [procedureId, setProcedureId] = useState("");
   const [location, setLocation] = useState("");
-  const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [searchSummary, setSearchSummary] = useState("");
-  const [hospitals, setHospitals] = useState<HospitalSearchResult[]>([]);
+  const [hospitals, setHospitals] = useState<SampleHospitalRate[]>([]);
 
   const hospitalGroups = useMemo(() => {
     const groups = new Map<string, HospitalGroup>();
@@ -137,7 +100,7 @@ function CostEstimatorForm({
       }
       : undefined;
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     setSearchError("");
     setSearchSummary("");
@@ -148,70 +111,26 @@ function CostEstimatorForm({
       return;
     }
     if (!location.trim()) {
-      setSearchError("Enter a city or city/state to search hospital prices.");
+      setSearchError("Enter a city or city/state to search sample prices.");
       return;
     }
 
-    setSearching(true);
-    try {
-      const response = await fetch("/api/cost-search", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          procedureName: selected.displayName,
-          cptCode: selected.cptCode,
-          location: location.trim(),
-          payer: profile.details.insurer,
-          planName: profile.details.planName,
-        }),
-      });
-      const payload: unknown = await response.json();
-      if (!response.ok) {
-        const message =
-          payload &&
-            typeof payload === "object" &&
-            "error" in payload &&
-            typeof payload.error === "string"
-            ? payload.error
-            : "Hospital search failed.";
-        throw new Error(message);
-      }
-      if (
-        !payload ||
-        typeof payload !== "object" ||
-        !("hospitals" in payload) ||
-        !Array.isArray(payload.hospitals) ||
-        !payload.hospitals.every(isHospitalSearchResult)
-      ) {
-        throw new Error("Hospital search returned invalid pricing data.");
-      }
-      setHospitals(payload.hospitals);
-      setSearchSummary(
-        "summary" in payload && typeof payload.summary === "string"
-          ? payload.summary
-          : "Pricing data is from PayerPrice provider rate records.",
-      );
-      if (payload.hospitals.length === 0) {
-        setSearchError(
-          "No hospital rate records were returned for this search.",
-        );
-      }
-    } catch (caught) {
+    const results = searchSampleRates(selected.cptCode, location.trim());
+    setHospitals(results);
+    setSearchSummary(
+      "These synthetic sample prices are stored in the app and are not actual hospital or insurer rates.",
+    );
+    if (results.length === 0) {
       setSearchError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not complete the sourced hospital search.",
+        "No sample prices are available for that location. Try Pittsburgh, PA; Boston, MA; Chicago, IL; or Seattle, WA.",
       );
-    } finally {
-      setSearching(false);
     }
   }
 
-  function patientEstimate(hospital: HospitalSearchResult): PatientShare | undefined {
-    if (
-      !benefits ||
-      hospital.negotiatedAmount === null
-    ) {
+  function patientEstimate(
+    hospital: SampleHospitalRate,
+  ): PatientShare | undefined {
+    if (!benefits) {
       return undefined;
     }
     return estimatePatientShare(hospital.negotiatedAmount, benefits);
@@ -223,11 +142,10 @@ function CostEstimatorForm({
         <div className="section-heading">
           <div>
             <div className="eyebrow">BEFORE CARE</div>
-            <h2>Search hospital prices</h2>
+            <h2>Estimate with sample prices</h2>
             <p>
-              {`Searching for ${[profile.details.insurer, profile.details.planName]
-                .filter(Boolean)
-                .join(" · ") || "your plan"}. Member IDs are not sent.`}
+              Sample prices are not specific to your insurer or plan. No
+              external pricing service is used.
             </p>
           </div>
         </div>
@@ -289,7 +207,8 @@ function CostEstimatorForm({
                 placeholder="City or city/state, e.g. Pittsburgh, PA"
               />
               <small>
-                PayerPrice searches by city; ZIP-code searches are not supported.
+                Sample locations: Pittsburgh, PA; Boston, MA; Chicago, IL; and
+                Seattle, WA.
               </small>
             </label>
           </div>
@@ -329,21 +248,20 @@ function CostEstimatorForm({
               <ArrowLeft size={16} />
               Back to my insurance
             </button>
-            <button className="primary" type="submit" disabled={searching}>
-              {searching ? "Searching…" : "Search hospital prices"}
+            <button className="primary" type="submit">
+              Find sample prices
               <ArrowRight size={17} />
             </button>
           </div>
         </form>
       </section>
-      {(searching || searchError || searchSummary || hospitals.length > 0) && (
+      {(searchError || searchSummary || hospitals.length > 0) && (
         <section className="panel cost-panel hospital-search" aria-live="polite">
           <div className="section-heading">
             <div>
-              <div className="eyebrow">LIVE PUBLIC-PRICE SEARCH</div>
-              <h2>Hospital pricing sources</h2>
+              <div className="eyebrow">SAMPLE DATA</div>
+              <h2>Illustrative sample prices</h2>
             </div>
-            {searching && <span className="saved-badge">Searching…</span>}
           </div>
           {searchSummary && <p className="cost-template">{searchSummary}</p>}
           {hospitalGroups.length > 0 && (
@@ -364,20 +282,18 @@ function CostEstimatorForm({
                         >
                           <div className="hospital-rate-header">
                             <div>
-                              <span className="hospital-price-label">Plan</span>
+                              <span className="hospital-price-label">
+                                Rate label
+                              </span>
                               <p>{rate.planName}</p>
                             </div>
                             <div className="hospital-rate-amount">
                               <strong className="hospital-price">
-                                {rate.negotiatedAmount === null
-                                  ? "No negotiated rate sourced"
-                                  : money(rate.negotiatedAmount)}
+                                {money(rate.negotiatedAmount)}
                               </strong>
-                              {rate.negotiatedAmount !== null && (
-                                <span className="hospital-price-label">
-                                  Published negotiated rate
-                                </span>
-                              )}
+                              <span className="hospital-price-label">
+                                Illustrative sample rate
+                              </span>
                             </div>
                           </div>
                           {estimate ? (
@@ -397,56 +313,25 @@ function CostEstimatorForm({
                                 </small>
                               )}
                               <small>
-                                Uses your saved individual benefit values. The
-                                insurer&apos;s allowed amount is not confirmed;
-                                billing and plan rules may make your actual cost
-                                different.
+                                Uses your saved individual benefits with a
+                                synthetic sample price, not a confirmed plan
+                                rate. Actual costs may differ.
                               </small>
                             </div>
                           ) : (
                             <p className="hospital-estimate-note">
-                              {rate.negotiatedAmount === null
-                                ? "A patient estimate is unavailable without a sourced negotiated rate."
-                                : !estimateInputs.ready
-                                  ? "Complete reviewed individual benefits in My Insurance before calculating patient responsibility."
-                                  : benefits
-                                    ? "No patient estimate was calculated for this rate."
-                                    : "Saved benefits are unavailable for this estimate."}
+                              {!estimateInputs.ready
+                                ? "Complete reviewed individual benefits in My Insurance before calculating patient responsibility."
+                                : "Saved benefits are unavailable for this estimate."}
                             </p>
                           )}
                           <dl>
-                            {rate.grossCharge !== null && (
-                              <>
-                                <dt>Gross charge</dt>
-                                <dd>{money(rate.grossCharge)}</dd>
-                              </>
-                            )}
-                            {rate.cashPrice !== null && (
-                              <>
-                                <dt>Cash price</dt>
-                                <dd>{money(rate.cashPrice)}</dd>
-                              </>
-                            )}
-                            {rate.filePeriod && (
-                              <>
-                                <dt>File period</dt>
-                                <dd>{rate.filePeriod}</dd>
-                              </>
-                            )}
+                            <dt>Sample gross charge</dt>
+                            <dd>{money(rate.grossCharge)}</dd>
+                            <dt>Sample cash price</dt>
+                            <dd>{money(rate.cashPrice)}</dd>
                           </dl>
-                          {rate.sourceUrl ? (
-                            <a
-                              href={rate.sourceUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              View pricing source
-                            </a>
-                          ) : (
-                            <span>
-                              Source: PayerPrice provider negotiated-rate data
-                            </span>
-                          )}
+                          <span>Source: built-in synthetic sample data</span>
                         </section>
                       );
                     })}
@@ -456,10 +341,10 @@ function CostEstimatorForm({
             </div>
           )}
           <div className="context-note cost-disclaimer">
-            Calculations are illustrative only, not a quote, prior
-            authorization, or explanation of benefits. Your specific
-            plan&apos;s allowed amount is not verified; billing and plan rules
-            can change actual costs.
+            Sample prices and patient responsibility calculations are
+            illustrative only, not a quote, prior authorization, or explanation
+            of benefits. The sample prices are not sourced from hospitals or
+            insurers, and your actual costs may differ.
           </div>
         </section>
       )}
