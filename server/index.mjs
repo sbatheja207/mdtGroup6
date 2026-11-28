@@ -184,6 +184,7 @@ function toHospitalResult(rate, facility, requestedPayer) {
     typeof rate.payer === "string" ? rate.payer : requestedPayer;
 
   return {
+    ccn: facility.ccn,
     hospitalId: [
       facility.ccn,
       rate.billingCode,
@@ -297,9 +298,9 @@ app.post("/api/cost-search", async (req, res) => {
               payers: [payerId],
               billingCodeAndTypes: [{ code: String(cptCode), type: "CPT" }],
               negotiatedTypeGroups: ["dollar"],
-              ...(normalizedPlanName
-                ? { planNames: [normalizedPlanName] }
-                : {}),
+              // ...(normalizedPlanName
+              //   ? { planNames: [normalizedPlanName] }
+              //   : {}),
               groupBy: [
                 "payer",
                 "billingCode",
@@ -339,14 +340,15 @@ app.post("/api/cost-search", async (req, res) => {
               if (
                 facility &&
                 rate.billingCode === String(cptCode) &&
-                rate.billingCodeType === "CPT" &&
-                (!normalizedPlanName ||
-                  (Array.isArray(rate.planName) &&
-                    rate.planName.some(
-                      (plan) =>
-                        typeof plan === "string" &&
-                        normalize(plan) === normalizedPlanName,
-                    )))
+                rate.billingCodeType === "CPT"
+                // &&
+                // (!normalizedPlanName ||
+                //   (Array.isArray(rate.planName) &&
+                //     rate.planName.some(
+                //       (plan) =>
+                //         typeof plan === "string" &&
+                //         normalize(plan) === normalizedPlanName,
+                //     )))
               ) {
                 batchResults.push(toHospitalResult(rate, facility, payerId));
               }

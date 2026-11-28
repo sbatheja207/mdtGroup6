@@ -2719,6 +2719,35 @@ footer button {
   font-size: 11px;
   margin-top: 3px;
 }
+.hospital-rates {
+  display: grid;
+  gap: 12px;
+}
+.hospital-rate {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid #e8ede4;
+}
+.hospital-rate-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.hospital-rate-header > div {
+  min-width: 0;
+}
+.hospital-rate-header p {
+  overflow-wrap: anywhere;
+}
+.hospital-rate-amount {
+  display: grid;
+  justify-items: end;
+  text-align: right;
+}
 .hospital-price {
   color: #255e4d;
   font-size: 20px;

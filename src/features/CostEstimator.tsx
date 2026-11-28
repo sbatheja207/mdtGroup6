@@ -12,6 +12,7 @@ import {
 } from "../lib/cost/estimate";
 
 type HospitalSearchResult = {
+  ccn: string;
   hospitalId: string;
   hospitalName: string;
   location: string;
@@ -22,9 +23,15 @@ type HospitalSearchResult = {
   grossCharge: number | null;
   cashPrice: number | null;
   negotiatedAmount: number | null;
-  setting: "inpatient" | "outpatient" | "both" | "unknown";
   sourceUrl: string | null;
   filePeriod: string | null;
+};
+
+type HospitalGroup = {
+  ccn: string;
+  hospitalName: string;
+  location: string;
+  rates: HospitalSearchResult[];
 };
 
 const money = (amount: number) =>
@@ -34,6 +41,7 @@ function isHospitalSearchResult(value: unknown): value is HospitalSearchResult {
   if (!value || typeof value !== "object") return false;
   const hospital = value as Record<string, unknown>;
   return (
+    typeof hospital.ccn === "string" &&
     typeof hospital.hospitalId === "string" &&
     typeof hospital.hospitalName === "string" &&
     typeof hospital.location === "string" &&
@@ -47,9 +55,6 @@ function isHospitalSearchResult(value: unknown): value is HospitalSearchResult {
         hospital.negotiatedAmount >= 0)) &&
     (hospital.grossCharge === null || typeof hospital.grossCharge === "number") &&
     (hospital.cashPrice === null || typeof hospital.cashPrice === "number") &&
-    ["inpatient", "outpatient", "both", "unknown"].includes(
-      String(hospital.setting),
-    ) &&
     (hospital.sourceUrl === null ||
       (typeof hospital.sourceUrl === "string" &&
         /^https?:\/\//i.test(hospital.sourceUrl))) &&
@@ -98,6 +103,24 @@ function CostEstimatorForm({
   const [searchError, setSearchError] = useState("");
   const [searchSummary, setSearchSummary] = useState("");
   const [hospitals, setHospitals] = useState<HospitalSearchResult[]>([]);
+
+  const hospitalGroups = useMemo(() => {
+    const groups = new Map<string, HospitalGroup>();
+    for (const rate of hospitals) {
+      let group = groups.get(rate.ccn);
+      if (!group) {
+        group = {
+          ccn: rate.ccn,
+          hospitalName: rate.hospitalName,
+          location: rate.location,
+          rates: [],
+        };
+        groups.set(rate.ccn, group);
+      }
+      group.rates.push(rate);
+    }
+    return [...groups.values()];
+  }, [hospitals]);
 
   const matches = useMemo(() => searchProcedures(query), [query]);
   const selected = PROCEDURES.find((procedure) => procedure.id === procedureId);
@@ -323,104 +346,113 @@ function CostEstimatorForm({
             {searching && <span className="saved-badge">Searching…</span>}
           </div>
           {searchSummary && <p className="cost-template">{searchSummary}</p>}
-          {hospitals.length > 0 && (
+          {hospitalGroups.length > 0 && (
             <div className="hospital-results">
-              {hospitals.map((hospital) => {
-                const estimate = patientEstimate(hospital);
-                return (
-                  <article className="hospital-card" key={hospital.hospitalId}>
-                    <div>
-                      <h3>{hospital.hospitalName}</h3>
-                      <p>{hospital.location}</p>
-                      <p>Plan: {hospital.planName}</p>
-                    </div>
-                    <strong className="hospital-price">
-                      {hospital.negotiatedAmount === null
-                        ? "No negotiated rate sourced"
-                        : money(hospital.negotiatedAmount)}
-                    </strong>
-                    {hospital.negotiatedAmount !== null && (
-                      <span className="hospital-price-label">
-                        Published negotiated rate
-                      </span>
-                    )}
-                    {estimate ? (
-                      <div className="hospital-estimate">
-                        <span>Illustrative patient responsibility</span>
-                        <strong>{money(estimate.patientPay)}</strong>
-                        <small>
-                          Deductible {money(estimate.deductible)} · Copay{" "}
-                          {money(estimate.copay)} · Coinsurance{" "}
-                          {money(estimate.coinsurance)}
-                        </small>
-                        {!selected?.copayCategory && (
-                          <small>
-                            No service-specific copay category is available for
-                            this procedure; this estimate assumes a $0 copay.
-                          </small>
-                        )}
-                        <small>
-                          Uses your saved individual{" "}
-                          {estimateInputs.ready
-                            ? estimateInputs.network === "in"
-                              ? "in-network"
-                              : "out-of-network"
-                            : "selected-network"}{" "}
-                          benefit values. Even with a plan-name match, the
-                          insurer&apos;s allowed amount is not confirmed;
-                          billing and plan rules may make your actual cost
-                          different.
-                        </small>
-                      </div>
-                    ) : (
-                      <p className="hospital-estimate-note">
-                        {hospital.negotiatedAmount === null
-                          ? "A patient estimate is unavailable without a sourced negotiated rate."
-                          : !estimateInputs.ready
-                            ? "Complete reviewed individual benefits in My Insurance before calculating patient responsibility."
-                            : benefits
-                              ? "No patient estimate was calculated for this rate."
-                              : "Saved benefits are unavailable for this estimate."}
-                      </p>
-                    )}
-                    <dl>
-                      {hospital.grossCharge !== null && (
-                        <>
-                          <dt>Gross charge</dt>
-                          <dd>{money(hospital.grossCharge)}</dd>
-                        </>
-                      )}
-                      {hospital.cashPrice !== null && (
-                        <>
-                          <dt>Cash price</dt>
-                          <dd>{money(hospital.cashPrice)}</dd>
-                        </>
-                      )}
-                      <dt>Setting</dt>
-                      <dd>{hospital.setting}</dd>
-                      {hospital.filePeriod && (
-                        <>
-                          <dt>File period</dt>
-                          <dd>{hospital.filePeriod}</dd>
-                        </>
-                      )}
-                    </dl>
-                    {hospital.sourceUrl ? (
-                      <a
-                        href={hospital.sourceUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        View pricing source
-                      </a>
-                    ) : (
-                      <span>
-                        Source: PayerPrice provider negotiated-rate data
-                      </span>
-                    )}
-                  </article>
-                );
-              })}
+              {hospitalGroups.map((hospital) => (
+                <article className="hospital-card" key={hospital.ccn}>
+                  <div>
+                    <h3>{hospital.hospitalName}</h3>
+                    <p>{hospital.location}</p>
+                  </div>
+                  <div className="hospital-rates">
+                    {hospital.rates.map((rate) => {
+                      const estimate = patientEstimate(rate);
+                      return (
+                        <section
+                          className="hospital-rate"
+                          key={rate.hospitalId}
+                        >
+                          <div className="hospital-rate-header">
+                            <div>
+                              <span className="hospital-price-label">Plan</span>
+                              <p>{rate.planName}</p>
+                            </div>
+                            <div className="hospital-rate-amount">
+                              <strong className="hospital-price">
+                                {rate.negotiatedAmount === null
+                                  ? "No negotiated rate sourced"
+                                  : money(rate.negotiatedAmount)}
+                              </strong>
+                              {rate.negotiatedAmount !== null && (
+                                <span className="hospital-price-label">
+                                  Published negotiated rate
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {estimate ? (
+                            <div className="hospital-estimate">
+                              <span>Illustrative patient responsibility</span>
+                              <strong>{money(estimate.patientPay)}</strong>
+                              <small>
+                                Deductible {money(estimate.deductible)} · Copay{" "}
+                                {money(estimate.copay)} · Coinsurance{" "}
+                                {money(estimate.coinsurance)}
+                              </small>
+                              {!selected?.copayCategory && (
+                                <small>
+                                  No service-specific copay category is
+                                  available for this procedure; this estimate
+                                  assumes a $0 copay.
+                                </small>
+                              )}
+                              <small>
+                                Uses your saved individual benefit values. The
+                                insurer&apos;s allowed amount is not confirmed;
+                                billing and plan rules may make your actual cost
+                                different.
+                              </small>
+                            </div>
+                          ) : (
+                            <p className="hospital-estimate-note">
+                              {rate.negotiatedAmount === null
+                                ? "A patient estimate is unavailable without a sourced negotiated rate."
+                                : !estimateInputs.ready
+                                  ? "Complete reviewed individual benefits in My Insurance before calculating patient responsibility."
+                                  : benefits
+                                    ? "No patient estimate was calculated for this rate."
+                                    : "Saved benefits are unavailable for this estimate."}
+                            </p>
+                          )}
+                          <dl>
+                            {rate.grossCharge !== null && (
+                              <>
+                                <dt>Gross charge</dt>
+                                <dd>{money(rate.grossCharge)}</dd>
+                              </>
+                            )}
+                            {rate.cashPrice !== null && (
+                              <>
+                                <dt>Cash price</dt>
+                                <dd>{money(rate.cashPrice)}</dd>
+                              </>
+                            )}
+                            {rate.filePeriod && (
+                              <>
+                                <dt>File period</dt>
+                                <dd>{rate.filePeriod}</dd>
+                              </>
+                            )}
+                          </dl>
+                          {rate.sourceUrl ? (
+                            <a
+                              href={rate.sourceUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              View pricing source
+                            </a>
+                          ) : (
+                            <span>
+                              Source: PayerPrice provider negotiated-rate data
+                            </span>
+                          )}
+                        </section>
+                      );
+                    })}
+                  </div>
+                </article>
+              ))}
             </div>
           )}
           <div className="context-note cost-disclaimer">

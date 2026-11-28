@@ -35,7 +35,7 @@ cp .env.example .env
 npm run dev
 ```
 
-The web app runs on Vite and proxies `/api/*` to the local Express cost-search API on port 3001. The key is read only by the server and is never sent to the browser. The server searches hospitals by city or city/state with PayerPrice, then requests published rates for the selected CPT code and payer. Each search can use multiple API calls and organization API credits. ZIP-code searches are not supported by this facility-search flow.
+The web app runs on Vite and proxies `/api/*` to the local Express cost-search API on port 3001. The key is read only by the server and is never sent to the browser. The server connects to PayerPrice's Streamable HTTP MCP endpoint, discovers available tools, searches hospitals by city or city/state, and requests published rates for the selected CPT code and payer. Each search makes MCP tool calls and uses organization API/MCP credits. ZIP-code searches are not supported by this facility-search flow.
 
 ## What works
 
