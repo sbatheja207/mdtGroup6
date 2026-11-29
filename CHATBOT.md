@@ -3,11 +3,13 @@
 Use fictional data only. Install Node 22.12+ and Ollama from https://ollama.com. Run:
 
 ```sh
-ollama pull qwen2.5:7b
+ollama pull qwen2.5:3b
 ollama serve # only if Ollama is not already running
 npm ci
 npm run dev
 ```
+
+**Use qwen2.5:7b for a larger but slower model.**
 
 Open the Vite localhost URL, save a fictional plan, and choose Ask about your plan. The model runs on your machine; the development middleware forwards requests only to loopback. For a smaller model, pull qwen2.5:3b and change the model in vite.config.ts (check its license for your intended use). This endpoint is development-only, not available in the static production build.
 
