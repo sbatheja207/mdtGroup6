@@ -1,5 +1,8 @@
 import { InsuranceChat } from "./features/InsuranceChat";
+import { BillReview } from "./features/BillReview";
 import { deleteHistory } from "./lib/chatbot/history";
+import { clearEstimate, loadEstimate, saveEstimate } from "./lib/bill/estimateStore";
+import type { SavedEstimate } from "./lib/bill/types";
 import { BenefitsIntake, BenefitsSummary } from "./features/BenefitsIntake";
 import {
   emptyBenefits,
@@ -121,6 +124,7 @@ const modules = [
 ];
 export default function App() {
   const [estimates, setEstimates] = useState<string[]>([]);
+  const [savedEstimate, setSavedEstimate] = useState<SavedEstimate>();
   const [page, setPage] = useState<Page>("plan");
   const [step, setStep] = useState(0);
   const [benefits, setBenefits] = useState(emptyBenefits);
@@ -148,6 +152,7 @@ export default function App() {
           setBenefits(p.benefits ?? emptyBenefits());
           setDocuments(p.documents);
           setEditing(false);
+          setSavedEstimate(loadEstimate(p.id));
         }
       })
       .catch(() =>
@@ -254,6 +259,8 @@ export default function App() {
     };
     try {
       setEstimates([]);
+      clearEstimate(p.id);
+      setSavedEstimate(undefined);
       await saveProfile(p);
       setProfile(p);
       setEditing(false);
@@ -272,6 +279,8 @@ export default function App() {
       deleteHistory(profile?.id ?? "guest");
       await deleteProfile();
       setEstimates([]);
+      if (profile) clearEstimate(profile.id);
+      setSavedEstimate(undefined);
       setProfile(undefined);
       setDetails({ ...emptyDetails });
       setBenefits(emptyBenefits());
@@ -337,7 +346,6 @@ export default function App() {
           >
             <ReceiptText size={19} />
             Understand a bill
-            <span className="soon-dot" />
           </button>
         </nav>
         <div className="sidebar-note">
@@ -432,6 +440,22 @@ export default function App() {
               profile={profile}
               onBack={() => navigate("plan")}
               onEstimate={(value) => setEstimates(prev => [...prev.slice(-9), value])}
+              savedEstimate={savedEstimate}
+              onSelectEstimate={(estimate) => {
+                try {
+                  saveEstimate(estimate);
+                } catch {
+                  setError("The estimate could not be saved for this session. It is kept until you reload.");
+                }
+                setSavedEstimate(estimate);
+              }}
+            />
+          ) : page === "bill" ? (
+            <BillReview
+              key={profile?.id ?? "guest"}
+              profile={profile}
+              estimate={savedEstimate}
+              onNavigate={navigate}
             />
           ) : selectedModule ? (
             <section className="panel coming-soon">
