@@ -2,7 +2,7 @@
 
 A welcoming insurance intake prototype. Add insurance cards and plan documents, review extracted details, and save a local plan profile that future care tools can use.
 
-**Student demo: use fictional information only.** This is not a production patient portal. It has no accounts, encrypted application storage, insurer connection, or AI integration.
+**Student demo: use fictional information only.** This is not a production patient portal. It has no accounts or encrypted application storage. Cost estimates use synthetic sample prices and are not actual hospital or insurer rates.
 
 ## Run it for the first time
 
@@ -22,7 +22,7 @@ npm run dev
 
 Already cloned? Open a terminal in that folder, run `git pull`, then `npm ci` and `npm run dev`. Do not clone inside an existing checkout. If port 5173 is occupied, Vite prints another available port.
 
-For npm cache permission errors, use `npm ci --cache .npm-cache` and add `.npm-cache/` to your local ignore file. No API keys, paid accounts, or database setup are needed.
+For npm cache permission errors, use `npm ci --cache .npm-cache` and add `.npm-cache/` to your local ignore file.
 
 ## What works
 
@@ -33,7 +33,8 @@ For npm cache permission errors, use `npm ci --cache .npm-cache` and add `.npm-c
 - Conservative suggestions for member ID (including bare `ID` and spaced values), group/policy number, recognized insurer names, plan name, and next-line member names. Suggested fields are marked in the form. GHP is treated as a group-number candidate and must be checked against the plan. For multiple members, the first name is suggested and must be reviewed. Blank fields stay blank when no match exists. Suggestions only fill blank fields and must be reviewed. Removing a document does not erase previously suggested fields; correct them on the details step.
 - Manual entry for insurer, plan name, name on card, member ID, group/policy number, plan type, network, and coverage dates. Insurer and member ID are required; group and policy number are optional because not every plan supplies them.
 - IndexedDB persistence of one reviewed profile, original file blobs, and extracted text. Edit, reload, and delete are supported. Unsaved changes are held in memory and lost on reload.
-- Clearly labeled future modules for chat, cost estimates, and bill review.
+- Cost estimator looks up synthetic sample prices from an in-memory data module (no database or external pricing API). Sample data is available for Pittsburgh, Boston, Chicago, and Seattle; it is not actual hospital or insurer pricing and is not specific to the saved plan. When complete reviewed individual benefits are available, the app calculates illustrative patient responsibility from a sample price and the saved benefits. Family benefits are not supported.
+- Clearly labeled future modules for chat and bill review.
 
 ## Test and build
 

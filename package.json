@@ -4,6 +4,7 @@
   "description": "ClearCover insurance intake prototype for Group 6",
   "scripts": {
     "dev": "vite",
+    "dev:web": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run"
