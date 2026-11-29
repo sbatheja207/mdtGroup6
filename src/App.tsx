@@ -1,5 +1,5 @@
 import { InsuranceChat } from "./features/InsuranceChat";
-import type { Message } from "./lib/chatbot/chat";
+import { deleteHistory } from "./lib/chatbot/history";
 import { BenefitsIntake, BenefitsSummary } from "./features/BenefitsIntake";
 import {
   emptyBenefits,
@@ -120,7 +120,6 @@ const modules = [
   },
 ];
 export default function App() {
-  const [chatMessages, setChatMessages] = useState<Message[]>([]);
   const [estimates, setEstimates] = useState<string[]>([]);
   const [page, setPage] = useState<Page>("plan");
   const [step, setStep] = useState(0);
@@ -254,7 +253,7 @@ export default function App() {
       coverageVerified: false,
     };
     try {
-      setChatMessages([]); setEstimates([]);
+      setEstimates([]);
       await saveProfile(p);
       setProfile(p);
       setEditing(false);
@@ -270,8 +269,9 @@ export default function App() {
   async function clear() {
     setBusy(true);
     try {
+      deleteHistory(profile?.id ?? "guest");
       await deleteProfile();
-      setChatMessages([]); setEstimates([]);
+      setEstimates([]);
       setProfile(undefined);
       setDetails({ ...emptyDetails });
       setBenefits(emptyBenefits());
@@ -434,7 +434,7 @@ export default function App() {
           {loading ? (
             <div className="panel loading">Loading your workspace…</div>
           ) : page === "chat" ? (
-            <InsuranceChat key={profile?.updatedAt ?? "none"} profile={profile} estimates={estimates} messages={chatMessages} setMessages={setChatMessages} />
+            <InsuranceChat key={profile?.id ?? "guest"} profile={profile} estimates={estimates} />
           ) : page === "cost" ? (
             <CostEstimator
               profile={profile}
@@ -1040,7 +1040,7 @@ export default function App() {
           close={() => !busy && setConfirmDelete(false)}
         >
           <p>
-            This removes the saved profile, original files, and extracted text
+            This removes the saved profile, associated chats, original files, and extracted text
             from this app’s browser storage. You’ll need to add them again.
           </p>
           <div className="button-row">

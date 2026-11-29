@@ -1,0 +1,134 @@
+.cc-chat-layout {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.cc-chat-sidebar {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  background: #f5f8f6;
+  border-radius: 12px;
+  min-width: 0;
+}
+.cc-chat-sidebar h3 {
+  font-size: 14px;
+  margin: 0;
+}
+.cc-chat-list {
+  display: grid;
+  gap: 5px;
+  max-height: 360px;
+  overflow: auto;
+}
+.cc-chat-item {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+  min-width: 0;
+}
+.cc-chat-item.selected {
+  background: #e2f0e9;
+}
+.cc-chat-item button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  padding: 8px;
+  cursor: pointer;
+  font: inherit;
+}
+.cc-chat-item button:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.cc-chat-item button:last-child {
+  flex: none;
+  font-size: 20px;
+}
+.cc-chat-item button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.cc-chat-memory {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.cc-chat-main {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.cc-chat-main .chat-thread {
+  min-height: 0;
+  max-height: 480px;
+  align-content: start;
+  overflow-y: auto;
+}
+@media (max-width: 720px) {
+  .cc-chat-layout {
+    grid-template-columns: 1fr;
+  }
+  .cc-chat-list {
+    max-height: 160px;
+  }
+}
+
+.cc-chat-main .cc-chat-welcome {
+  margin: 0;
+}
+.cc-markdown {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.cc-markdown p,
+.cc-markdown ul,
+.cc-markdown ol,
+.cc-markdown pre,
+.cc-markdown blockquote {
+  margin: 0.55em 0;
+}
+.cc-markdown h1,
+.cc-markdown h2,
+.cc-markdown h3,
+.cc-markdown h4 {
+  font-size: 1.05em;
+  line-height: 1.35;
+  margin: 1em 0 0.35em;
+}
+.cc-markdown ul,
+.cc-markdown ol {
+  padding-left: 1.5em;
+}
+.cc-markdown li {
+  margin: 0.2em 0;
+}
+.cc-markdown pre {
+  white-space: pre-wrap;
+  overflow: auto;
+}
+.cc-markdown table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.cc-markdown td,
+.cc-markdown th {
+  padding: 6px;
+  border: 1px solid #dce5df;
+  text-align: left;
+}
+.cc-markdown > :first-child {
+  margin-top: 0.35em;
+}
+.cc-markdown > :last-child {
+  margin-bottom: 0;
+}
