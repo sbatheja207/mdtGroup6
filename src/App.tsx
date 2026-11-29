@@ -1,3 +1,5 @@
+import { InsuranceChat } from "./features/InsuranceChat";
+import type { Message } from "./lib/chatbot/chat";
 import { BenefitsIntake, BenefitsSummary } from "./features/BenefitsIntake";
 import {
   emptyBenefits,
@@ -118,6 +120,8 @@ const modules = [
   },
 ];
 export default function App() {
+  const [chatMessages, setChatMessages] = useState<Message[]>([]);
+  const [estimates, setEstimates] = useState<string[]>([]);
   const [page, setPage] = useState<Page>("plan");
   const [step, setStep] = useState(0);
   const [benefits, setBenefits] = useState(emptyBenefits);
@@ -250,6 +254,7 @@ export default function App() {
       coverageVerified: false,
     };
     try {
+      setChatMessages([]); setEstimates([]);
       await saveProfile(p);
       setProfile(p);
       setEditing(false);
@@ -266,6 +271,7 @@ export default function App() {
     setBusy(true);
     try {
       await deleteProfile();
+      setChatMessages([]); setEstimates([]);
       setProfile(undefined);
       setDetails({ ...emptyDetails });
       setBenefits(emptyBenefits());
@@ -427,10 +433,13 @@ export default function App() {
           )}
           {loading ? (
             <div className="panel loading">Loading your workspace…</div>
+          ) : page === "chat" ? (
+            <InsuranceChat key={profile?.updatedAt ?? "none"} profile={profile} estimates={estimates} messages={chatMessages} setMessages={setChatMessages} />
           ) : page === "cost" ? (
             <CostEstimator
               profile={profile}
               onBack={() => navigate("plan")}
+              onEstimate={(value) => setEstimates(prev => [...prev.slice(-9), value])}
             />
           ) : selectedModule ? (
             <section className="panel coming-soon">

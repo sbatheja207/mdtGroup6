@@ -28,9 +28,11 @@ const money = (amount: number) =>
 export function CostEstimator({
   profile,
   onBack,
+  onEstimate,
 }: {
   profile: PlanProfile | undefined;
   onBack: () => void;
+  onEstimate?: (value: string) => void;
 }) {
   if (!profile) {
     return (
@@ -50,15 +52,17 @@ export function CostEstimator({
       </section>
     );
   }
-  return <CostEstimatorForm profile={profile} onBack={onBack} />;
+  return <CostEstimatorForm profile={profile} onBack={onBack} onEstimate={onEstimate} />;
 }
 
 function CostEstimatorForm({
   profile,
   onBack,
+  onEstimate,
 }: {
   profile: PlanProfile;
   onBack: () => void;
+  onEstimate?: (value: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [procedureId, setProcedureId] = useState("");
@@ -117,6 +121,7 @@ function CostEstimatorForm({
 
     const results = searchSampleRates(selected.cptCode, location.trim());
     setHospitals(results);
+    onEstimate?.(JSON.stringify({kind:"fictional sample estimate",procedure:selected,location:location.trim(),results:results.slice(0,10).map(rate=>({hospital:rate.hospitalName,allowed:rate.negotiatedAmount,patientShare:patientEstimate(rate)}))}));
     setSearchSummary(
       "These synthetic sample prices are stored in the app and are not actual hospital or insurer rates.",
     );

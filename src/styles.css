@@ -2828,3 +2828,12 @@ footer button {
     margin-left: auto;
   }
 }
+.insurance-chat { padding: 28px; display:grid; gap:16px; }
+.chat-thread { display:grid; gap:12px; max-height:480px; overflow:auto; padding:12px; background:#f5f8f6; border-radius:12px; }
+.chat-message { padding:14px; border:1px solid #dce5df; border-radius:12px; background:white; white-space:pre-wrap; overflow-wrap:anywhere; }
+.chat-message.user { background:#e2f0e9; margin-left:12%; }
+.chat-message.assistant { margin-right:8%; }
+.insurance-chat form { display:grid; gap:12px; }
+.insurance-chat textarea { width:100%; padding:12px; border:1px solid #aebfb5; border-radius:8px; font:inherit; resize:vertical; }
+.insurance-chat details { overflow-wrap:anywhere; }
+.insurance-chat summary { cursor:pointer; }
