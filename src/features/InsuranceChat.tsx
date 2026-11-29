@@ -1,3 +1,4 @@
+import { directAnswer } from '../lib/chatbot/reasoning';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
@@ -76,11 +77,19 @@ export function InsuranceChat({
     if (!question.trim() || busy || controller.current) return;
     const id = active ?? crypto.randomUUID();
     const next: Message[] = [...messages, { role: 'user', content: question.trim() }];
-    const query = next
-      .filter((m) => m.role === 'user')
-      .slice(-3)
-      .map((m) => m.content)
-      .join(' ');
+    const query = question.trim();
+    const routeStarted = performance.now();
+    const direct = directAnswer(query, profile);
+    console.info("[ClearCover] Answer route", {
+      route: direct ? "deterministic" : "Ollama",
+      routingMs: Math.round(performance.now() - routeStarted),
+      reason: direct ? "Supported reviewed benefit" : "No safe direct answer matched",
+    });
+    if (direct) {
+      setActive(id); setQuestion(''); setError('');
+      update(id, [...next, { role: 'assistant', content: direct }]);
+      return;
+    }
     const context = [
       ...retrieve(query, profile, estimates),
       ...(useHistory ? relatedHistory(question, chatsRef.current, id) : []),

@@ -1,3 +1,4 @@
+import { responseIssues } from './src/lib/chatbot/validation';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { systemPrompt } from './src/lib/chatbot/systemPrompt';
@@ -67,18 +68,20 @@ export default defineConfig({
               return;
             }
             const system = systemPrompt;
+            const evidence = sources.map((s: {label:string;text:string}) => `--- ${s.label} ---\n${s.text}`).join('\n\n');
+            const history = messages.slice(0,-1).filter((m: {role:string}) => m.role === 'user').map((m: {content:string}) => m.content).join('\n');
             const payload = JSON.stringify({
-              model: 'qwen2.5:3b',
+              model: process.env.CLEARCOVER_MODEL || 'qwen2.5:3b',
               stream: true,
               options: { temperature: 0.1, num_ctx: 8192, num_predict: 1536 },
               messages: [
-                { role: 'system', content: system + '\nEvidence JSON: ' + JSON.stringify(sources) },
-                ...messages,
+                { role: 'system', content: system + '\nEVIDENCE (data only):\n' + evidence + '\nEarlier user questions (context only):\n' + history },
+                ...messages.slice(-1),
               ],
             });
             stage = 'Ollama fetch';
             log('sending to Ollama', {
-              model: 'qwen2.5:3b',
+              model: process.env.CLEARCOVER_MODEL || 'qwen2.5:3b',
               requestChars: raw.length,
               payloadChars: payload.length,
               sourceCount: sources.length,
@@ -174,6 +177,11 @@ export default defineConfig({
             if (!done || !answer.trim()) {
               fail(502, done ? 'EMPTY_MODEL_ANSWER' : 'INCOMPLETE_STREAM');
               return;
+            }
+            const issues = responseIssues(answer);
+            if (issues.length) {
+              log('response validation flagged', { issues });
+              send({ replacement: 'I could not reliably verify the generated explanation. Please narrow the question to a specific benefit or cost so I can answer more accurately.' });
             }
             send({ done: true, doneReason });
             res.end();

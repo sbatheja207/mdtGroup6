@@ -1,4 +1,6 @@
 import type { PlanProfile } from '../plan';
+import { rank, chunks } from './retrieval';
+import { derived } from './calculations';
 import { knowledge } from './insuranceKnowledge';
 export type Message = { role: 'user' | 'assistant'; content: string };
 export type Source = { label: string; text: string };
@@ -7,30 +9,38 @@ export function retrieve(
   profile?: PlanProfile,
   estimates: string[] = [],
 ): Source[] {
-  const terms = new Set(question.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
-  const score = (s: Source) =>
-    [...terms].reduce(
-      (n, t) =>
-        n +
-        Number(s.text.toLowerCase().includes(t)) +
-        2 * Number(s.label.toLowerCase().includes(t)),
-      0,
+  const broad = /\b(entire|every|all|breakdown|comprehensive|summari[sz]e)\b/i.test(question);
+  const docs = (profile?.documents ?? [])
+    .filter((d) => d.kind === 'plan')
+    .flatMap((d) =>
+      chunks(d.text).map((text, i) => ({
+        label: `Plan document ${d.name}, excerpt ${i + 1}${d.status === 'needs-review' ? ' (needs review)' : ''}`,
+        text,
+      })),
     );
-  const rank = (items: Source[], limit: number) =>
-    items
-      .filter((item) => score(item) > 0)
-      .sort((a, b) => score(b) - score(a))
-      .slice(0, limit);
-  const docs = (profile?.documents ?? []).flatMap((d) => {
-    const chunks: Source[] = [];
-    for (let i = 0; i < d.text.length; i += 1400)
-      chunks.push({
-        label: `Document ${d.name}, excerpt ${chunks.length + 1}${d.status === 'needs-review' ? ' (needs review)' : ''}`,
-        text: d.text.slice(i, i + 1800),
-      });
-    return chunks;
-  });
   const details = profile?.details;
+  const b = profile?.benefits;
+  const benefits = b
+    ? {
+        scope: b.scope,
+        network: b.network,
+        periodStart: b.periodStart,
+        periodEnd: b.periodEnd,
+        balancesAsOf: b.balancesAsOf,
+        reviewed: b.reviewed,
+        values: Object.fromEntries(
+          Object.entries(b.values).map(([key, v]) => [
+            key,
+            {
+              value: v.unknown || v.conflicts?.length ? null : v.value,
+              unknown: v.unknown,
+              conflicts: v.conflicts,
+            },
+          ]),
+        ),
+        notes: b.notes,
+      }
+    : undefined;
   const privateSources: Source[] = details
     ? [
         {
@@ -42,22 +52,31 @@ export function retrieve(
             network: details.network,
             effectiveDate: details.effectiveDate,
             endDate: details.endDate,
-            benefits: profile?.benefits,
+            benefits,
           }),
         },
       ]
     : [];
+  if (b) {
+    const facts = derived(b);
+    if (Object.keys(facts).length)
+      privateSources.push({
+        label: 'Calculated from comparable reviewed saved benefits; not independent verification',
+        text: JSON.stringify(facts),
+      });
+  }
+  const selected = broad ? [] : rank(question, knowledge, 3);
+  const related = selected.flatMap(e => ('related' in e && Array.isArray(e.related)) ? knowledge.filter(k => 'id' in k && (e.related as string[]).includes(String(k.id))) : []);
+  const general = [...new Set([...selected, ...related])].slice(0,5);
   return [
     ...privateSources,
-    ...rank(docs, 3),
+    ...rank(question, docs, broad ? 5 : 3),
     ...rank(
-      estimates.map((text, i) => ({ label: `Sample estimate ${i + 1}`, text })),
+      question,
+      estimates.map((text) => ({ label: 'Hypothetical cost estimate', text })),
       1,
     ),
-    ...rank(
-      knowledge.map((k) => ({ ...k })),
-      3,
-    ),
+    ...general,
   ];
 }
 export async function askModel(
@@ -110,6 +129,7 @@ export async function askModel(
         answer += event.delta;
         onDelta(answer);
       }
+      if (typeof event.replacement === 'string') { answer = event.replacement; onDelta(answer); }
       if (event.done === true) {
         done = true;
         truncated = event.doneReason === 'length';
