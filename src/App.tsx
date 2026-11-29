@@ -1,3 +1,5 @@
+import { InsuranceChat } from "./features/InsuranceChat";
+import { deleteHistory } from "./lib/chatbot/history";
 import { BenefitsIntake, BenefitsSummary } from "./features/BenefitsIntake";
 import {
   emptyBenefits,
@@ -118,6 +120,7 @@ const modules = [
   },
 ];
 export default function App() {
+  const [estimates, setEstimates] = useState<string[]>([]);
   const [page, setPage] = useState<Page>("plan");
   const [step, setStep] = useState(0);
   const [benefits, setBenefits] = useState(emptyBenefits);
@@ -250,6 +253,7 @@ export default function App() {
       coverageVerified: false,
     };
     try {
+      setEstimates([]);
       await saveProfile(p);
       setProfile(p);
       setEditing(false);
@@ -265,7 +269,9 @@ export default function App() {
   async function clear() {
     setBusy(true);
     try {
+      deleteHistory(profile?.id ?? "guest");
       await deleteProfile();
+      setEstimates([]);
       setProfile(undefined);
       setDetails({ ...emptyDetails });
       setBenefits(emptyBenefits());
@@ -412,14 +418,6 @@ export default function App() {
               <b>03</b> Feel more prepared
             </span>
           </div>
-          <div className="prototype-note">
-            <LockKeyhole size={16} />
-            <span>
-              <strong>A practice space for now.</strong> Use fictional
-              information only. This prototype saves data in this browser; it
-              isn’t ready for real patient information.
-            </span>
-          </div>
           {error && (
             <div role="alert" className="error">
               {error}
@@ -427,10 +425,13 @@ export default function App() {
           )}
           {loading ? (
             <div className="panel loading">Loading your workspace…</div>
+          ) : page === "chat" ? (
+            <InsuranceChat key={profile?.id ?? "guest"} profile={profile} estimates={estimates} />
           ) : page === "cost" ? (
             <CostEstimator
               profile={profile}
               onBack={() => navigate("plan")}
+              onEstimate={(value) => setEstimates(prev => [...prev.slice(-9), value])}
             />
           ) : selectedModule ? (
             <section className="panel coming-soon">
@@ -1031,7 +1032,7 @@ export default function App() {
           close={() => !busy && setConfirmDelete(false)}
         >
           <p>
-            This removes the saved profile, original files, and extracted text
+            This removes the saved profile, associated chats, original files, and extracted text
             from this app’s browser storage. You’ll need to add them again.
           </p>
           <div className="button-row">
