@@ -418,14 +418,6 @@ export default function App() {
               <b>03</b> Feel more prepared
             </span>
           </div>
-          <div className="prototype-note">
-            <LockKeyhole size={16} />
-            <span>
-              <strong>A practice space for now.</strong> Use fictional
-              information only. This prototype saves data in this browser; it
-              isn’t ready for real patient information.
-            </span>
-          </div>
           {error && (
             <div role="alert" className="error">
               {error}
