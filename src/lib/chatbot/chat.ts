@@ -84,9 +84,10 @@ export async function askModel(
   sources: Source[],
   signal: AbortSignal,
   onDelta: (answer: string) => void,
+  mode: 'plan' | 'bill' = 'plan',
 ): Promise<{ answer: string; truncated: boolean }> {
   const start = performance.now();
-  const body = JSON.stringify({ messages, sources });
+  const body = JSON.stringify({ messages, sources, mode });
   console.info('[ClearCover] Sending chat request', {
     messageCount: messages.length,
     sourceCount: sources.length,

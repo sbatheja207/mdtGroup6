@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Calculator } from "lucide-react";
 import { BenefitsSummary } from "./BenefitsIntake";
 import { getEstimateInputs } from "../lib/benefits";
 import type { PlanProfile } from "../lib/plan";
+import type { SavedEstimate } from "../lib/bill/types";
 import {
   searchSampleRates,
   type SampleHospitalRate,
@@ -29,10 +30,14 @@ export function CostEstimator({
   profile,
   onBack,
   onEstimate,
+  savedEstimate,
+  onSelectEstimate,
 }: {
   profile: PlanProfile | undefined;
   onBack: () => void;
   onEstimate?: (value: string) => void;
+  savedEstimate?: SavedEstimate;
+  onSelectEstimate?: (estimate: SavedEstimate) => void;
 }) {
   if (!profile) {
     return (
@@ -52,17 +57,29 @@ export function CostEstimator({
       </section>
     );
   }
-  return <CostEstimatorForm profile={profile} onBack={onBack} onEstimate={onEstimate} />;
+  return (
+    <CostEstimatorForm
+      profile={profile}
+      onBack={onBack}
+      onEstimate={onEstimate}
+      savedEstimate={savedEstimate}
+      onSelectEstimate={onSelectEstimate}
+    />
+  );
 }
 
 function CostEstimatorForm({
   profile,
   onBack,
   onEstimate,
+  savedEstimate,
+  onSelectEstimate,
 }: {
   profile: PlanProfile;
   onBack: () => void;
   onEstimate?: (value: string) => void;
+  savedEstimate?: SavedEstimate;
+  onSelectEstimate?: (estimate: SavedEstimate) => void;
 }) {
   const [query, setQuery] = useState("");
   const [procedureId, setProcedureId] = useState("");
@@ -139,6 +156,24 @@ function CostEstimatorForm({
       return undefined;
     }
     return estimatePatientShare(hospital.negotiatedAmount, benefits);
+  }
+
+  function selectEstimate(rate: SampleHospitalRate, share: PatientShare) {
+    if (!selected) return;
+    onSelectEstimate?.({
+      version: 1,
+      profileId: profile.id,
+      procedureId: selected.id,
+      cptCode: selected.cptCode,
+      displayName: selected.displayName,
+      rateId: rate.hospitalId,
+      hospitalName: rate.hospitalName,
+      location: rate.location,
+      rateLabel: rate.planName,
+      negotiatedAmount: rate.negotiatedAmount,
+      share,
+      createdAt: new Date().toISOString(),
+    });
   }
 
   return (
@@ -322,6 +357,21 @@ function CostEstimatorForm({
                                 synthetic sample price, not a confirmed plan
                                 rate. Actual costs may differ.
                               </small>
+                              {onSelectEstimate &&
+                                (savedEstimate?.rateId === rate.hospitalId &&
+                                savedEstimate.cptCode === rate.procedureCode ? (
+                                  <span className="estimate-saved" role="status">
+                                    Saved for bill comparison
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="secondary estimate-select"
+                                    onClick={() => selectEstimate(rate, estimate)}
+                                  >
+                                    Use this estimate for my bill
+                                  </button>
+                                ))}
                             </div>
                           ) : (
                             <p className="hospital-estimate-note">

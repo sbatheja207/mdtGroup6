@@ -2,6 +2,7 @@ import { responseIssues } from './src/lib/chatbot/validation';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { systemPrompt } from './src/lib/chatbot/systemPrompt';
+import { billSystemPrompt } from './src/lib/bill/billPrompt';
 export default defineConfig({
   server: { host: '127.0.0.1' },
   plugins: [
@@ -52,8 +53,9 @@ export default defineConfig({
               }
             }
             stage = 'parse request';
-            const { messages, sources } = JSON.parse(raw);
+            const { messages, sources, mode = 'plan' } = JSON.parse(raw);
             if (
+              !['plan', 'bill'].includes(mode) ||
               !Array.isArray(messages) ||
               !Array.isArray(sources) ||
               messages.length > 10 ||
@@ -67,7 +69,7 @@ export default defineConfig({
               fail(400, 'INVALID_REQUEST');
               return;
             }
-            const system = systemPrompt;
+            const system = mode === 'bill' ? billSystemPrompt : systemPrompt;
             const evidence = sources.map((s: {label:string;text:string}) => `--- ${s.label} ---\n${s.text}`).join('\n\n');
             const history = messages.slice(0,-1).filter((m: {role:string}) => m.role === 'user').map((m: {content:string}) => m.content).join('\n');
             const payload = JSON.stringify({

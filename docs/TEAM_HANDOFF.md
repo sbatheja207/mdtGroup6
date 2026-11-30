@@ -75,3 +75,24 @@ The adapter blocks incomplete/unreviewed benefits and family/out-of-network scop
 Read the same reviewed benefits, source evidence, dates and notes. Request an itemized bill and insurer EOB separately from the plan documents. Match service dates, provider, CPT/HCPCS and units, claim ID, allowed/billed amounts, insurer payment, adjustments, patient responsibility and denial codes. Highlight mismatches for investigation, not as proof of fraud. No fraud detection or bill-analysis algorithm was added in this intake change.
 
 Reference: [HealthCare.gov cost-sharing explanation](https://www.healthcare.gov/choose-a-plan/your-total-costs/) and [CMS bill/EOB comparison guidance](https://www.cms.gov/initiatives/your-patient-rights/medical-bill-rights/get-help/guides-resources/how-read-your-bill).
+
+## Bill review (Mason, November 29 update)
+
+`src/features/BillReview.tsx` is the "Understand a bill" page. It has three steps (upload, check the charges, explanation) plus a follow-up chat.
+
+- **Uploads** go through `extractDocument` (same PDF text / image OCR as intake) via `src/lib/bill/upload.ts`, but bill and EOB files are held in component state only. They are never added to `PlanProfile.documents`, so plan chat retrieval can't see them.
+- **Parsing** (`src/lib/bill/parse.ts`) finds lines with a CPT/HCPCS code and a dollar amount. Amounts are mapped to billed / allowed / plan paid / you owe only when a header row was found and the counts line up; otherwise the line is left blank and highlighted for the user. Money is stored as strings so blank (unknown) stays distinct from `0.00`.
+- **Comparison** (`src/lib/bill/compare.ts`) uses `getEstimateInputs()`; if benefits are not ready it lists what's missing and does not calculate an expected share. When ready, it reruns Autumn's `estimatePatientShare` with the EOB allowed amount. Flags are prompts to ask questions, not fraud findings.
+- **Follow-up chat** (`src/features/BillChat.tsx`) calls Samhitha's `askModel(..., "bill")`. The Vite middleware picks `billSystemPrompt` for `mode: "bill"`. Context is the reviewed line items, the comparison and the benefit values; member name and ID are excluded.
+
+### Saved estimate contract
+
+The cost estimator shows "Use this estimate for my bill" on each hospital result with a patient estimate. Clicking it saves a `SavedEstimate` (`src/lib/bill/types.ts`): procedure ID and CPT code, hospital, sample rate, and Autumn's `PatientShare` breakdown. It is stored in `sessionStorage` under `clearcover.estimate.v1:<profileId>`, so it survives a refresh in the same tab and is cleared when the plan is saved again or deleted. `CostEstimator` works unchanged if `onSelectEstimate` is not passed.
+
+### Demo steps
+
+1. Save the sample plan and complete the Benefits step (the fictional benefit text in `benefits.ts` fills it).
+2. Estimate a cost: MRI of the knee, Pittsburgh, PA. Click "Use this estimate for my bill" on Pittsburgh Sample Medical Center.
+3. Understand a bill: click "Try a sample bill and EOB" (or upload your own fictional files), check the charges, then "Explain my bill".
+4. Expected result: you owe $715.00, which matches the estimate. Two flags: a $185.00 contrast charge on the bill that isn't on the EOB, and the $900.00 bill balance being higher than the EOB share.
+5. Click "Ask about this" on a flag (Ollama must be running; see `CHATBOT.md`).
