@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Calculator } from "lucide-react";
+import { ArrowLeft, ArrowRight, Calculator, X } from "lucide-react";
 import { BenefitsSummary } from "./BenefitsIntake";
 import { getEstimateInputs } from "../lib/benefits";
 import type { PlanProfile } from "../lib/plan";
@@ -46,9 +46,9 @@ export function CostEstimator({
         <span className="pill">COST ESTIMATE</span>
         <h2>Add your insurance first.</h2>
         <p>
-          Sample prices are built into the app and are not actual hospital or
-          insurer prices. Reviewed benefits can be used for illustrative
-          patient-responsibility estimates.
+          Cost estimates use built-in demonstration data, not actual hospital
+          or insurer prices. Reviewed benefits can be used to estimate your
+          patient responsibility.
         </p>
         <button className="primary" onClick={onBack}>
           Back to my insurance
@@ -132,19 +132,30 @@ function CostEstimatorForm({
       return;
     }
     if (!location.trim()) {
-      setSearchError("Enter a city or city/state to search sample prices.");
+      setSearchError("Enter a city or city/state to estimate costs.");
       return;
     }
 
     const results = searchSampleRates(selected.cptCode, location.trim());
     setHospitals(results);
-    onEstimate?.(JSON.stringify({kind:"fictional sample estimate",procedure:selected,location:location.trim(),results:results.slice(0,10).map(rate=>({hospital:rate.hospitalName,allowed:rate.negotiatedAmount,patientShare:patientEstimate(rate)}))}));
+    onEstimate?.(
+      JSON.stringify({
+        kind: "cost estimate",
+        procedure: selected,
+        location: location.trim(),
+        results: results.slice(0, 10).map((rate) => ({
+          hospital: rate.hospitalName,
+          allowed: rate.negotiatedAmount,
+          patientShare: patientEstimate(rate),
+        })),
+      }),
+    );
     setSearchSummary(
-      "These synthetic sample prices are stored in the app and are not actual hospital or insurer rates.",
+      "These estimates use built-in demonstration data, not actual hospital or insurer rates.",
     );
     if (results.length === 0) {
       setSearchError(
-        "No sample prices are available for that location. Try Pittsburgh, PA; Boston, MA; Chicago, IL; or Seattle, WA.",
+        "No estimates are available for that location. Try Pittsburgh, PA; Boston, MA; Chicago, IL; or Seattle, WA.",
       );
     }
   }
@@ -182,33 +193,52 @@ function CostEstimatorForm({
         <div className="section-heading">
           <div>
             <div className="eyebrow">BEFORE CARE</div>
-            <h2>Estimate with sample prices</h2>
+            <h2>Estimate your costs</h2>
             <p>
-              Sample prices are not specific to your insurer or plan. No
-              external pricing service is used.
+              Estimates use built-in demonstration data and are not specific
+              to your insurer or plan.
             </p>
           </div>
         </div>
         <form className="cost-form" onSubmit={submit}>
           <div className="fields">
-            <label className="cost-span-2">
-              Procedure
-              <input
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setProcedureId("");
-                  setHospitals([]);
-                }}
-                placeholder="e.g. MRI of the knee, colonoscopy, ER visit"
-                aria-autocomplete="list"
-              />
+            <div className="cost-span-2 cost-procedure-field">
+              <label htmlFor="cost-procedure">Procedure</label>
+              <span className="cost-procedure-input">
+                <input
+                  id="cost-procedure"
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    setProcedureId("");
+                    setHospitals([]);
+                  }}
+                  placeholder="e.g. MRI of the knee, colonoscopy, ER visit"
+                  aria-autocomplete="list"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    className="icon-button cost-procedure-clear"
+                    aria-label="Clear procedure"
+                    onClick={() => {
+                      setQuery("");
+                      setProcedureId("");
+                      setHospitals([]);
+                      setSearchError("");
+                      setSearchSummary("");
+                    }}
+                  >
+                    <X size={17} />
+                  </button>
+                )}
+              </span>
               <small>
                 {selected
                   ? `Selected: ${selected.displayName} (CPT ${selected.cptCode})`
                   : "Select a procedure and code to search."}
               </small>
-            </label>
+            </div>
           </div>
           <ul className="cost-suggestions" role="listbox" aria-label="Procedures">
             {(query ? matches : PROCEDURES).map((procedure) => (
@@ -247,8 +277,8 @@ function CostEstimatorForm({
                 placeholder="City or city/state, e.g. Pittsburgh, PA"
               />
               <small>
-                Sample locations: Pittsburgh, PA; Boston, MA; Chicago, IL; and
-                Seattle, WA.
+                Available locations: Pittsburgh, PA; Boston, MA; Chicago, IL;
+                and Seattle, WA.
               </small>
             </label>
           </div>
@@ -289,7 +319,7 @@ function CostEstimatorForm({
               Back to my insurance
             </button>
             <button className="primary" type="submit">
-              Find sample prices
+              Estimate costs
               <ArrowRight size={17} />
             </button>
           </div>
@@ -299,8 +329,8 @@ function CostEstimatorForm({
         <section className="panel cost-panel hospital-search" aria-live="polite">
           <div className="section-heading">
             <div>
-              <div className="eyebrow">SAMPLE DATA</div>
-              <h2>Illustrative sample prices</h2>
+              <div className="eyebrow">COST ESTIMATE</div>
+              <h2>Estimated costs</h2>
             </div>
           </div>
           {searchSummary && <p className="cost-template">{searchSummary}</p>}
@@ -323,7 +353,7 @@ function CostEstimatorForm({
                           <div className="hospital-rate-header">
                             <div>
                               <span className="hospital-price-label">
-                                Rate label
+                                Pricing basis
                               </span>
                               <p>{rate.planName}</p>
                             </div>
@@ -332,13 +362,13 @@ function CostEstimatorForm({
                                 {money(rate.negotiatedAmount)}
                               </strong>
                               <span className="hospital-price-label">
-                                Illustrative sample rate
+                                Estimated rate
                               </span>
                             </div>
                           </div>
                           {estimate ? (
                             <div className="hospital-estimate">
-                              <span>Illustrative patient responsibility</span>
+                              <span>Estimated patient responsibility</span>
                               <strong>{money(estimate.patientPay)}</strong>
                               <small>
                                 Deductible {money(estimate.deductible)} · Copay{" "}
@@ -353,8 +383,8 @@ function CostEstimatorForm({
                                 </small>
                               )}
                               <small>
-                                Uses your saved individual benefits with a
-                                synthetic sample price, not a confirmed plan
+                                Uses your saved individual benefits and
+                                demonstration pricing, not a confirmed plan
                                 rate. Actual costs may differ.
                               </small>
                               {onSelectEstimate &&
@@ -381,12 +411,12 @@ function CostEstimatorForm({
                             </p>
                           )}
                           <dl>
-                            <dt>Sample gross charge</dt>
+                            <dt>Estimated gross charge</dt>
                             <dd>{money(rate.grossCharge)}</dd>
-                            <dt>Sample cash price</dt>
+                            <dt>Estimated cash price</dt>
                             <dd>{money(rate.cashPrice)}</dd>
                           </dl>
-                          <span>Source: built-in synthetic sample data</span>
+                          <span>Source: built-in demonstration data</span>
                         </section>
                       );
                     })}
@@ -396,10 +426,10 @@ function CostEstimatorForm({
             </div>
           )}
           <div className="context-note cost-disclaimer">
-            Sample prices and patient responsibility calculations are
-            illustrative only, not a quote, prior authorization, or explanation
-            of benefits. The sample prices are not sourced from hospitals or
-            insurers, and your actual costs may differ.
+            Estimates are based on built-in demonstration data, not verified
+            hospital or insurer rates. They are not a quote, prior
+            authorization, or explanation of benefits; your actual costs may
+            differ.
           </div>
         </section>
       )}

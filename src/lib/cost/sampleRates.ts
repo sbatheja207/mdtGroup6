@@ -94,7 +94,7 @@ export function searchSampleRates(
         procedureCode,
         procedureDescription: procedure.displayName,
         payer: "Sample data",
-        planName: "Illustrative sample rate",
+        planName: "Demonstration rate",
         grossCharge: roundMoney(negotiatedAmount * 2.35),
         cashPrice: roundMoney(negotiatedAmount * 0.78),
         negotiatedAmount,
