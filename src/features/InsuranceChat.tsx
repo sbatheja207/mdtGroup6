@@ -1,9 +1,10 @@
+import { SourceCitation } from './SourceCitation';
 import { directAnswer } from '../lib/chatbot/reasoning';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { PlanProfile } from '../lib/plan';
-import { askModel, retrieve, type Message } from '../lib/chatbot/chat';
+import { formatChatMath, askModel, retrieve, requireReferences, renderSourceMarkers, type Message, type Source } from '../lib/chatbot/chat';
 import { readHistory, writeHistory, relatedHistory, type Chat } from '../lib/chatbot/history';
 import './InsuranceChat.css';
 export function InsuranceChat({
@@ -33,6 +34,7 @@ export function InsuranceChat({
   const [storageError, setStorageError] = useState(initial.error);
   const [useHistory, setUseHistory] = useState(true);
   const [partial, setPartial] = useState('');
+  const [partialSources, setPartialSources] = useState<Source[]>([]);
   const controller = useRef<AbortController | null>(null);
   const thread = useRef<HTMLDivElement>(null);
   const messages = chats.find((c) => c.id === active)?.messages ?? [];
@@ -79,7 +81,12 @@ export function InsuranceChat({
     const next: Message[] = [...messages, { role: 'user', content: question.trim() }];
     const query = question.trim();
     const routeStarted = performance.now();
-    const direct = directAnswer(query, profile);
+    const previousQuestion = [...messages].reverse().find(m => m.role === 'user')?.content ?? '';
+    const priorVisitEstimate = directAnswer(previousQuestion, profile);
+    const isVisitFollowup = priorVisitEstimate?.startsWith('Your estimated office visit copays') && /additional|extra|other (?:costs|charges)/i.test(query) && /cover|insurance|pay/i.test(query) && /visit|these|those|them/i.test(query);
+    const direct = isVisitFollowup
+      ? 'Not necessarily. The earlier estimate covers the listed office visit copays you pay, not every service performed during those visits. Tests, imaging or other separately billed services may have their own deductible, copay or coinsurance rules. Your plan may pay part of those charges, but the office visit copays alone do not establish how much. Check the specific service benefit before assuming it is covered in full.'
+      : directAnswer(query, profile);
     console.info("[ClearCover] Answer route", {
       route: direct ? "deterministic" : "Ollama",
       routingMs: Math.round(performance.now() - routeStarted),
@@ -87,13 +94,16 @@ export function InsuranceChat({
     });
     if (direct) {
       setActive(id); setQuestion(''); setError('');
-      update(id, [...next, { role: 'assistant', content: direct }]);
+      const sources = retrieve(isVisitFollowup ? previousQuestion + ' ' + query : query, profile, estimates);
+      const content = renderSourceMarkers(requireReferences(direct, previousQuestion + ' ' + query, sources), sources);
+      update(id, [...next, { role: 'assistant', content, sources }]);
       return;
     }
     const context = [
-      ...retrieve(query, profile, estimates),
+      ...retrieve([...messages.filter(m => m.role === 'user').slice(-2).map(m => m.content), query].join(' '), profile, estimates),
       ...(useHistory ? relatedHistory(question, chatsRef.current, id) : []),
     ];
+    setPartialSources(context);
     setBusy(true);
     setError('');
     setQuestion('');
@@ -118,7 +128,7 @@ export function InsuranceChat({
     } finally {
       if (controller.current === c) {
         if (generated.trim())
-          update(id, [...next, { role: 'assistant', content: generated.trim() }]);
+          update(id, [...next, { role: 'assistant', content: generated.trim(), sources: context }]);
         setPartial('');
         controller.current = null;
         setBusy(false);
@@ -192,8 +202,8 @@ export function InsuranceChat({
                 <strong>{m.role === 'user' ? 'You' : 'ClearCover'}</strong>
                 {m.role === 'assistant' ? (
                   <div className="cc-markdown">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>
-                      {m.content}
+                    <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ a: ({href, children}) => href?.startsWith('#cc-source-') ? <SourceCitation href={href} sources={m.sources} documents={profile?.documents}>{children}</SourceCitation> : <a href={href} target="_blank" rel="noreferrer">{children}</a> }}>
+                      {formatChatMath(m.content)}
                     </ReactMarkdown>
                   </div>
                 ) : (
@@ -206,7 +216,7 @@ export function InsuranceChat({
                 <div className="chat-message assistant">
                   <strong>ClearCover</strong>
                   <div className="cc-markdown">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>
+                    <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ a: ({href, children}) => href?.startsWith('#cc-source-') ? <SourceCitation href={href} sources={partialSources} documents={profile?.documents}>{children}</SourceCitation> : <a href={href} target="_blank" rel="noreferrer">{children}</a> }}>
                       {partial}
                     </ReactMarkdown>
                   </div>

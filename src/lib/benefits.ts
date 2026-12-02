@@ -92,18 +92,34 @@ const matchers: Record<BenefitKey, RegExp> = {
   remainingOop:
     /(?:out[- ]of[- ]pocket (?:amount )?remaining|remaining out[- ]of[- ]pocket)/i,
   coinsuranceRate: /(?:your|member|patient) (?:medical )?coinsurance/i,
-  primaryCopay: /(?:primary care|pcp)(?: (?:office )?visit)? copay/i,
-  specialistCopay: /specialist(?: (?:office )?visit)? copay/i,
-  emergencyCopay: /(?:emergency room|er)(?: visit)? copay/i,
+  primaryCopay: /(?:primary care|pcp)(?: (?:office )?visit)?(?: copay)?(?=\s*(?::|\$|$))/i,
+  specialistCopay: /specialist(?: (?:office )?visit)?(?: copay)?(?=\s*(?::|\$|$))/i,
+  emergencyCopay: /(?:emergency room|er)(?: visit)?(?: copay)?(?=\s*(?::|\$|$))/i,
 };
 // Only accept unambiguous labeled amounts with explicit matching scope/network.
-// Tables, mixed networks, ranges and multiple contradictory values fall back to questions.
+// Single-scope headings and labeled copay tables are supported; ambiguous amounts remain blank.
 export function extractBenefits(
   documents: PlanDocument[],
   current: PlanBenefits,
 ): PlanBenefits {
   const next = structuredClone(current);
-  if (!current.scope || !current.network) return next;
+  // PDF text items may be separated by a single space, not a newline.
+  const labels = /\s+(?=(?:Fictional non-ACA plan|Individual, in-network benefits|Benefit period starts|Benefit period ends|Remaining balances checked on|Deductible and out-of-pocket balances|Annual deductible|Deductible satisfied|Remaining deductible|Annual out-of-pocket maximum|Out-of-pocket amount satisfied|Out-of-pocket amount remaining|Member coinsurance|Service copays|Primary care visit|Specialist visit|Emergency room visit|Service rules and exceptions)\b)/gi;
+  documents = documents.map(doc => ({ ...doc, text: doc.text.replace(labels, "\n") }));
+  // Infer only from explicit, unambiguous coverage headings.
+  const headings = documents.flatMap(doc => doc.text.split(/\r?\n|\s{2,}/))
+    .filter(line => !/[$%]/.test(line) && /\b(?:individual|family)\b/i.test(line) && /\b(?:in[- ]network|out[- ]of[- ]network)\b/i.test(line));
+  const scopes = new Set(headings.flatMap(line => [
+    ...(/\bindividual\b/i.test(line) ? ["individual" as const] : []),
+    ...(/\bfamily\b/i.test(line) ? ["family" as const] : []),
+  ]));
+  const networks = new Set(headings.flatMap(line => [
+    ...(/\bin[- ]network\b/i.test(line) ? ["in" as const] : []),
+    ...(/\bout[- ]of[- ]network\b/i.test(line) ? ["out" as const] : []),
+  ]));
+  if (!next.scope && scopes.size === 1) next.scope = [...scopes][0];
+  if (!next.network && networks.size === 1) next.network = [...networks][0];
+  if (!next.scope || !next.network) return next;
   for (const field of benefitFields) {
     const existing = current.values[field.key];
     if ((existing.value && !existing.source) || existing.unknown) continue;
@@ -114,25 +130,34 @@ export function extractBenefits(
     }[] = [];
     for (const doc of documents) {
       const lines = doc.text
+        .replace(/\s{2,}(?=(?:Benefit period starts|Benefit period ends|Remaining balances checked on|Deductible and out-of-pocket balances|Annual deductible|Deductible satisfied|Remaining deductible|Annual out-of-pocket maximum|Out-of-pocket amount satisfied|Out-of-pocket amount remaining|Member coinsurance|Service copays|Primary care visit|Specialist visit|Emergency room visit|Service rules and exceptions)\b)/gi, "\n")
         .split(/\r?\n/)
         .map((l) => l.trim())
         .filter(Boolean);
+      let heading = "";
+      let copayTable = false;
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
+        if (/\[Page \d+\]/i.test(line)) { heading = ""; copayTable = false; }
+        if (!/[$%]/.test(line) && /\b(?:individual|family)\b/i.test(line) && /\b(?:in[- ]network|out[- ]of[- ]network)\b/i.test(line)) heading = line;
+        if (/^service copays\b/i.test(line)) copayTable = true;
+        if (/^service rules/i.test(line)) break;
+        if (/^deductible and/i.test(line)) copayTable = false;
         if (!matchers[field.key].test(line)) continue;
+        if (field.key.endsWith("Copay") && !/\bcopay\b/i.test(line) && !copayTable) continue;
         if (
           field.key === "annualDeductible" &&
-          /remaining|\bmet\b|paid|prescription|drug|dental/i.test(line)
+          /remaining|satisfied|\bmet\b|paid|prescription|drug|dental/i.test(line)
         )
           continue;
         if (
           field.key === "annualOopMax" &&
-          /remaining|\bmet\b|paid|prescription|drug/i.test(line)
+          /remaining|satisfied|\bmet\b|paid|prescription|drug/i.test(line)
         )
           continue;
         if (/\b(?:example|illustration|not covered|unlimited)\b/i.test(line))
           continue;
-        const context = line;
+        const context = /\b(?:individual|family|in[- ]network|out[- ]of[- ]network)\b/i.test(line) ? line : heading;
         const scope =
           /\bindividual\b/i.test(context) && !/\bfamily\b/i.test(context)
             ? "individual"
@@ -147,11 +172,11 @@ export function extractBenefits(
                 !/\bout[- ]of[- ]network\b/i.test(context)
               ? "in"
               : "";
-        if (scope !== current.scope || network !== current.network) continue;
+        if (scope !== next.scope || network !== next.network) continue;
         // Sparse OCR often puts the amount on the following line.
         const valueLine = /[$%]/.test(line)
           ? line
-          : `${line} ${lines[i + 1] ?? ""}`;
+          : /^\s*[$\d]/.test(lines[i + 1] ?? "") ? `${line} ${lines[i + 1]}` : line;
         const amounts =
           field.unit === "%"
             ? [...valueLine.matchAll(/(\d+(?:\.\d+)?)\s*%/g)]
@@ -170,7 +195,7 @@ export function extractBenefits(
         if (field.unit === "%" && Number(value) > 100) continue;
         hits.push({
           value,
-          source: { documentId: doc.id, name: doc.name, quote: valueLine },
+          source: { documentId: doc.id, name: doc.name, quote: context === line ? valueLine : `${context} | ${valueLine}` },
         });
       }
     }
@@ -183,6 +208,18 @@ export function extractBenefits(
         unknown: false,
         conflicts: hits.map((h) => `${h.source.name}: ${h.source.quote}`),
       };
+  }
+  for (const [key, label] of [["periodStart", "Benefit period starts"], ["periodEnd", "Benefit period ends"], ["balancesAsOf", "Remaining balances checked on"]] as const) {
+    if (next[key]) continue;
+    const dates = documents.flatMap(doc => [...doc.text.matchAll(new RegExp(label + "\\s*:?\\s*(\\d{4}-\\d{2}-\\d{2}|[A-Za-z]+ \\d{1,2}, \\d{4})", "gi"))].map(m => {
+      const date = new Date(m[1] + ( /^\d{4}-/.test(m[1]) ? "T00:00:00Z" : " UTC"));
+      return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : "";
+    })).filter(Boolean);
+    if (new Set(dates).size === 1) next[key] = dates[0];
+  }
+  if (!next.notes) {
+    const notes = documents.map(doc => doc.text.match(/Service rules and exceptions\s*:?\s*([\s\S]*?)(?=Illustrative benefits|\[Page \d+\]|$)/i)?.[1].trim()).filter(Boolean);
+    if (new Set(notes).size === 1) next.notes = notes[0]!;
   }
   next.reviewed = false;
   return next;

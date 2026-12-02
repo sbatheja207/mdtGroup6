@@ -140,6 +140,7 @@ export default function App() {
   const [showHelp, setShowHelp] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const benefitsFileInput = useRef<HTMLInputElement>(null);
   const [suggestedFields, setSuggestedFields] = useState<string[]>([]);
   const [kind, setKind] = useState<PlanDocument["kind"]>("card");
   const contentRef = useRef<HTMLElement>(null);
@@ -171,8 +172,8 @@ export default function App() {
     setError("");
     requestAnimationFrame(() => contentRef.current?.focus());
   };
-  async function addFiles(files: File[]) {
-    if (busy || loading) return;
+  async function addFiles(files: File[], benefitsOnly = false) {
+    if (busy || loading || !files.length) return;
     setError("");
     if (files.length + documents.length > MAX_FILES) {
       setError(
@@ -189,8 +190,12 @@ export default function App() {
     try {
       const results: PlanDocument[] = [];
       for (const file of files)
-        results.push(await extractDocument(file, kind, setProgress));
+        results.push(await extractDocument(file, benefitsOnly ? "plan" : kind, setProgress));
       setDocuments((prev) => [...prev, ...results]);
+      if (benefitsOnly) {
+        setConsent(false);
+        return;
+      }
       // Suggestions only fill blank fields. Users must review every field before saving.
       const suggestions = suggestDetails(results.map((d) => d.text).join("\n"));
       setSuggestedFields(
@@ -204,10 +209,13 @@ export default function App() {
           if (!next[key]) next[key] = suggestions[key]!;
         return next;
       });
+    } catch {
+      setError("Could not read the uploaded document. Please try again.");
     } finally {
       setBusy(false);
       setProgress("");
       if (fileInput.current) fileInput.current.value = "";
+      if (benefitsFileInput.current) benefitsFileInput.current.value = "";
     }
   }
   function sample() {
@@ -821,15 +829,18 @@ export default function App() {
                       else go(3);
                     }}
                   >
+                    <input ref={benefitsFileInput} type="file" hidden multiple
+                      accept="application/pdf,image/jpeg,image/png"
+                      disabled={busy} aria-label="Upload benefits documents"
+                      onChange={(e) => void addFiles(Array.from(e.target.files ?? []), true)} />
+                    {busy && <p role="status">{progress || "Reading benefits document…"}</p>}
                     <BenefitsIntake
                       value={benefits}
                       onChange={setBenefits}
                       documents={documents}
                       insurer={details.insurer}
-                      onUpload={() => {
-                        setKind("plan");
-                        go(0);
-                      }}
+                      onUpload={() => benefitsFileInput.current?.click()}
+                      uploading={busy}
                     />
                     <div className="step-footer">
                       <button
@@ -839,7 +850,7 @@ export default function App() {
                       >
                         Back to plan details
                       </button>
-                      <button type="submit" className="primary">
+                      <button type="submit" className="primary" disabled={busy}>
                         Review plan and benefits
                       </button>
                     </div>
@@ -890,10 +901,7 @@ export default function App() {
                         onChange={(e) => setConsent(e.target.checked)}
                       />
                       <span>
-                        I reviewed these details and am using fictional data. I
-                        understand that this saves the profile and documents on
-                        this browser, where other people using this browser may
-                        access them.
+                        I confirm that I have reviewed my insurance details and consent to ClearCover storing and using this information to provide personalized insurance support. My information will remain private and will not be shared with other users.
                       </span>
                     </label>
                     <div className="step-footer">

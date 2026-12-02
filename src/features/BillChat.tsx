@@ -1,3 +1,4 @@
+import { SourceCitation } from './SourceCitation';
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -8,7 +9,7 @@ import {
   type FormEvent,
   type Ref,
 } from "react";
-import { askModel, type Message, type Source } from "../lib/chatbot/chat";
+import { formatChatMath, askModel, retrieve, type Message, type Source } from "../lib/chatbot/chat";
 import "./InsuranceChat.css";
 
 export function BillChat({
@@ -26,6 +27,7 @@ export function BillChat({
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [partial, setPartial] = useState("");
+  const [partialSources, setPartialSources] = useState<Source[]>([]);
   const [error, setError] = useState("");
   const controller = useRef<AbortController | null>(null);
   const thread = useRef<HTMLDivElement>(null);
@@ -47,6 +49,8 @@ export function BillChat({
     setMessages(next);
     setDraft("");
     setError("");
+    const context = [...sources.map(source => ({...source})), ...retrieve(next.filter(m => m.role === "user").slice(-3).map(m => m.content).join(" "))].slice(0, 20);
+    setPartialSources(context);
     setBusy(true);
     setPartial("");
     const c = new AbortController();
@@ -55,7 +59,7 @@ export function BillChat({
     try {
       const result = await askModel(
         next.slice(-10),
-        sources,
+        context,
         c.signal,
         (answer) => {
           generated = answer;
@@ -75,7 +79,7 @@ export function BillChat({
         );
     } finally {
       if (generated.trim())
-        setMessages([...next, { role: "assistant", content: generated.trim() }]);
+        setMessages([...next, { role: "assistant", content: generated.trim(), sources: context }]);
       setPartial("");
       controller.current = null;
       setBusy(false);
@@ -114,8 +118,8 @@ export function BillChat({
               <strong>{m.role === "user" ? "You" : "ClearCover"}</strong>
               {m.role === "assistant" ? (
                 <div className="cc-markdown">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>
-                    {m.content}
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ a: ({href, children}) => href?.startsWith('#cc-source-') ? <SourceCitation href={href} sources={m.sources}>{children}</SourceCitation> : <a href={href} target="_blank" rel="noreferrer">{children}</a> }}>
+                    {formatChatMath(m.content)}
                   </ReactMarkdown>
                 </div>
               ) : (
@@ -128,7 +132,7 @@ export function BillChat({
               <div className="chat-message assistant">
                 <strong>ClearCover</strong>
                 <div className="cc-markdown">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ a: ({href, children}) => href?.startsWith('#cc-source-') ? <SourceCitation href={href} sources={partialSources}>{children}</SourceCitation> : <a href={href} target="_blank" rel="noreferrer">{children}</a> }}>
                     {partial}
                   </ReactMarkdown>
                 </div>

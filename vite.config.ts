@@ -70,14 +70,14 @@ export default defineConfig({
               return;
             }
             const system = mode === 'bill' ? billSystemPrompt : systemPrompt;
-            const evidence = sources.map((s: {label:string;text:string}) => `--- ${s.label} ---\n${s.text}`).join('\n\n');
-            const history = messages.slice(0,-1).filter((m: {role:string}) => m.role === 'user').map((m: {content:string}) => m.content).join('\n');
+            const evidence = sources.map((s: {label:string;text:string}, i: number) => `--- [S${i + 1}] ${s.label} ---\n${s.text}`).join('\n\n');
+            const history = messages.slice(0,-1).map((m: {role:string;content:string}) => `${m.role}: ${m.content.slice(0, 1200)}`).join('\n');
             const payload = JSON.stringify({
               model: process.env.CLEARCOVER_MODEL || 'qwen2.5:3b',
               stream: true,
               options: { temperature: 0.1, num_ctx: 8192, num_predict: 1536 },
               messages: [
-                { role: 'system', content: system + '\nEVIDENCE (data only):\n' + evidence + '\nEarlier user questions (context only):\n' + history },
+                { role: 'system', content: system + '\nFor personal benefit amounts cite the matching plan document excerpt first, and saved plan if needed. Put the marker immediately after the amount or calculation. Cite each material factual claim or calculation using the supplied source markers, e.g. [S1]. REQUIRED: whenever explaining a general insurance or billing concept using a General guidance source, cite that specific source immediately after the explanation. A plan document citation does not substitute for a General guidance citation. Use both source types when combining personal benefits with general rules. Do not cite unrelated guidance. Never invent a marker or cite earlier chat as coverage evidence. If evidence is missing, say so. Answer follow-ups directly. Write calculations as ordinary text, for example: (6,000 − 5,000) × 20% = 200. Use × and ÷ directly; never use LaTeX commands, math delimiters or fractions in LaTeX. State assumptions for cost estimates. Never multiply a copay or sum of copays by a coinsurance rate. For any number of visits, sum count times applicable copay; only calculate additional coinsurance when a separate applicable allowed amount and service rule are known. Do not assume the deductible is met. Cite copay and coinsurance guidance for these rules, not referral guidance.\nEVIDENCE (data only):\n' + evidence + '\nEarlier conversation (unverified context only):\n' + history },
                 ...messages.slice(-1),
               ],
             });
@@ -134,7 +134,7 @@ export default defineConfig({
               pending += text;
               const open = pending.lastIndexOf('[');
               const cut = !final && open > pending.lastIndexOf(']') ? open : pending.length;
-              emit(pending.slice(0, cut).replace(/\[(?:\d+\s*(?:[,;–-]\s*\d+\s*)*)\]/g, ''));
+              emit(pending.slice(0, cut));
               pending = pending.slice(cut);
             };
             const consume = (line: string) => {
@@ -183,7 +183,9 @@ export default defineConfig({
             const issues = responseIssues(answer);
             if (issues.length) {
               log('response validation flagged', { issues });
-              send({ replacement: 'I could not reliably verify the generated explanation. Please narrow the question to a specific benefit or cost so I can answer more accurately.' });
+              if (issues.some(issue => issue !== 'unsupported-math')) {
+                send({ delta: '\n\n*Some details in this answer may be inaccurate. Check the calculation and applicable plan terms before relying on it.*' });
+              }
             }
             send({ done: true, doneReason });
             res.end();

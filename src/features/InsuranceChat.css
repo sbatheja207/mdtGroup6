@@ -132,3 +132,14 @@
 .cc-markdown > :last-child {
   margin-bottom: 0;
 }
+
+.cc-source-chip { display: inline; font-size: .75em; line-height: 1.7; border-radius: 999px; padding: 2px 7px; background: #e8efed; color: #315b55; overflow-wrap: anywhere; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.cc-source-button { border: 0; cursor: pointer; font-family: inherit; font-weight: 500; vertical-align: baseline; }
+.cc-source-button:hover { background: #d4e5e0; }
+.cc-source-button:focus-visible { outline: 2px solid #315b55; outline-offset: 2px; }
+.cc-source-dialog { width: min(560px, 90vw); max-height: 80vh; overflow: auto; border: 1px solid #d4e5e0; border-radius: 14px; padding: 22px; color: #203b38; background: white; box-shadow: 0 12px 48px #0002; }
+.cc-source-dialog::backdrop { background: #152b2855; }
+.cc-source-heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 10px; }
+.cc-source-heading button { border: 0; background: transparent; font-size: 22px; cursor: pointer; }
+.cc-source-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: #f5f8f7; padding: 14px; border-radius: 8px; }
+.cc-source-dialog a, .cc-source-dialog small { display: block; margin-top: 10px; }

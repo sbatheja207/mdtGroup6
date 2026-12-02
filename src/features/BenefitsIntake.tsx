@@ -14,12 +14,14 @@ export function BenefitsIntake({
   documents,
   onUpload,
   insurer,
+  uploading = false,
 }: {
   value: PlanBenefits;
   onChange: React.Dispatch<React.SetStateAction<PlanBenefits>>;
   documents: PlanDocument[];
   onUpload: () => void;
   insurer: string;
+  uploading?: boolean;
 }) {
   useEffect(() => {
     onChange((current) => {
@@ -68,8 +70,8 @@ export function BenefitsIntake({
           Benefits for remaining balances. Choose the correct plan year and
           network.
         </p>
-        <button type="button" className="secondary" onClick={onUpload}>
-          Add a benefits document
+        <button type="button" className="secondary" onClick={onUpload} disabled={uploading}>
+          {uploading ? "Reading benefits document…" : "Add a benefits document"}
         </button>
         {portal && (
           <a href={portal} target="_blank" rel="noreferrer">

@@ -23,7 +23,7 @@ export const entries = Object.entries(topics).flatMap(([category, rows]) =>
   }),
 );
 export const knowledge = [
-  ...deep.map(e => ({label: `General guidance: ${e.title}`, text: `${e.facts} Example (hypothetical): ${e.example}`, id:e.id, related:e.related, aliases:e.aliases})),
-  ...entries.map((e) => ({ label: `General guidance: ${e.title}`, text: e.text })),
-  ...legacy.map((e) => ({ ...e, text: e.text.split('\nReference:')[0] })),
+  ...deep.map(e => ({label: `General guidance: ${e.title}`, text: `${e.facts} Example (hypothetical): ${e.example}`, id:e.id, related:e.related, aliases:e.aliases, sourceUrl:e.sourceUrl})),
+  ...entries.map((e) => ({ label: `General guidance: ${e.title}`, text: e.text, sourceUrl: e.sourceUrl })),
+  ...legacy.map((e) => ({ ...e, text: e.text.split('\nReference:')[0], sourceUrl: e.text.split('\nReference:')[1]?.trim() })),
 ];
